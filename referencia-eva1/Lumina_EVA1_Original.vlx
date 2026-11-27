@@ -1,0 +1,352 @@
+{
+  "format": "velxio-project",
+  "version": 1,
+  "exportedAt": "2026-11-26T19:59:13.642Z",
+  "name": "intensidad-de-luzservomotor-de-persiana",
+  "boards": [
+    {
+      "id": "esp32",
+      "name": "A",
+      "boardKind": "esp32",
+      "x": 79,
+      "y": 137,
+      "activeFileGroupId": "group-esp32",
+      "languageMode": "arduino",
+      "serialBaudRate": 0,
+      "libraries": [
+        "PubSubClient",
+        "ESP32Servo"
+      ]
+    },
+    {
+      "id": "esp32-2",
+      "name": "B",
+      "boardKind": "esp32",
+      "x": 331.9482244112879,
+      "y": 144.0141184364869,
+      "activeFileGroupId": "group-esp32-2",
+      "languageMode": "arduino",
+      "serialBaudRate": 0
+    }
+  ],
+  "fileGroups": {
+    "group-esp32": [
+      {
+        "name": "nodo_sensor.ino",
+        "content": "#include <WiFi.h>\n#include <PubSubClient.h>\n#include <ESP32Servo.h>\n\n// ============================ CONFIG ============================\nconstexpr char     WIFI_SSID[]  = \"Velxio-GUEST\";        // Velxio reescribe la red; en hardware real usa secrets.h\nconstexpr char     WIFI_PASS[]  = \"\";                 // nunca subir credenciales reales al repositorio\nconstexpr char     MQTT_HOST[]  = \"broker.hivemq.com\";\nconstexpr uint16_t MQTT_PORT    = 1883;\nconstexpr char     GRUPO[]      = \"lrsm-iot4-29a26\";        // mismo valor en ambas placas\nconstexpr char     ROL[]        = \"A\";\n\nconstexpr uint8_t  PIN_LDR      = 34;                 // ADC1_CH6, solo entrada\nconstexpr uint8_t  PIN_SERVO    = 25;                 // PWM\nconstexpr uint16_t UMBRAL_MIN   = 1;\nconstexpr uint16_t UMBRAL_MAX   = 4000;\nconstexpr uint16_t UMBRAL_ALTO  = 40;               // abre\nconstexpr uint16_t UMBRAL_BAJO  = 10;               // cierra (histeresis)\nconstexpr uint8_t  ANG_ABRIR    = 90;\nconstexpr uint8_t  ANG_CERRAR   = 0;\nconstexpr uint8_t  ANG_SEGURO   = 90;                 // persiana abierta = estado menos riesgoso\nconstexpr uint32_t PERIODO_LEC  = 500;                // ms entre lecturas del LDR\nconstexpr uint32_t PERIODO_ENV  = 1000;               // ms entre envios de dato\nconstexpr uint32_t LIMITE_ENL   = 5000;               // ms sin latido -> volver a AUTO\nconstexpr size_t   TAM_TRAMA    = 48;                 // largo maximo de trama (incluye '\\0')\nconstexpr size_t   TAM_LINEA    = 24;\n\n// ============================ ESTADO ============================\nWiFiClient   net;\nPubSubClient mqtt(net);\nServo        servo;\n\nchar topicDato[TAM_TRAMA];\nchar topicCmd[TAM_TRAMA];\nchar topicAck[TAM_TRAMA];\nchar clientId[TAM_LINEA];\n\nbool     modoAuto        = true;\nbool     persianaAbierta = true;\nuint16_t umbralAlto      = UMBRAL_ALTO;\nuint16_t umbralBajo      = UMBRAL_BAJO;\nint      ultimaLuz       = 0;\nuint32_t tLectura        = 0;\nuint32_t tEnvio          = 0;\nuint32_t tUltimoLatido   = 0;\nbool     avisoSeguro     = false;\n\n// ========================== PROTOCOLO ==========================\nuint8_t checksum(const char *ini, const char *fin) {\n  uint8_t cs = 0;\n  for (const char *p = ini; p < fin; ++p) cs ^= (uint8_t)(*p);\n  return cs;\n}\n\nvoid construir(char *dst, size_t tam, char inicio, const char *cuerpo) {\n  int n = snprintf(dst, tam, \"%c%s*\", inicio, cuerpo);\n  if (n < 0 || (size_t)n + 3 > tam) { dst[0] = '\\0'; return; }\n  uint8_t cs = checksum(dst + 1, dst + n - 1);\n  snprintf(dst + n, tam - n, \"%02X\", (unsigned)cs);\n}\n\nbool validar(const char *msg, char inicioEsperado, char *cuerpo, size_t tamCuerpo) {\n  size_t len = strlen(msg);\n  if (len < 4 || len >= TAM_TRAMA) return false;\n  if (msg[0] != inicioEsperado) return false;\n  const char *ast = strchr(msg, '*');\n  if (ast == nullptr) return false;\n  size_t pos = (size_t)(ast - msg);\n  if (pos + 3 != len) return false;\n  char hex[3] = { ast[1], ast[2], '\\0' };\n  unsigned int recibido = 0;\n  if (sscanf(hex, \"%2X\", &recibido) != 1) return false;\n  if (recibido != checksum(msg + 1, ast)) return false;\n  size_t n = pos - 1;\n  if (n >= tamCuerpo) return false;\n  memcpy(cuerpo, msg + 1, n);\n  cuerpo[n] = '\\0';\n  return true;\n}\n\nvoid responder(const char *estado, const char *detalle) {\n  char cuerpo[TAM_TRAMA];\n  char trama[TAM_TRAMA];\n  if (detalle != nullptr && detalle[0] != '\\0') snprintf(cuerpo, sizeof(cuerpo), \"%s,%s\", estado, detalle);\n  else snprintf(cuerpo, sizeof(cuerpo), \"%s\", estado);\n  construir(trama, sizeof(trama), '$', cuerpo);\n  if (trama[0] != '\\0' && mqtt.connected()) mqtt.publish(topicAck, trama);\n}\n\n// ========================== ACTUADOR ===========================\nvoid aplicarPersiana(bool abrir, bool forzar) {\n  if (!forzar && abrir == persianaAbierta) return;\n  persianaAbierta = abrir;\n  servo.write(abrir ? ANG_ABRIR : ANG_CERRAR);\n}\n\nvoid evaluarAuto(int luz) {\n  if (luz < 0) { servo.write(ANG_SEGURO); persianaAbierta = true; return; }\n  if (luz >= (int)umbralAlto)       aplicarPersiana(true, false);\n  else if (luz <= (int)umbralBajo)  aplicarPersiana(false, false);\n}\n\nvoid publicarDato(int luz) {\n  char cuerpo[TAM_TRAMA];\n  char trama[TAM_TRAMA];\n  snprintf(cuerpo, sizeof(cuerpo), \"D,%d,%d,%c\", luz, persianaAbierta ? 1 : 0, modoAuto ? 'A' : 'M');\n  construir(trama, sizeof(trama), '$', cuerpo);\n  if (trama[0] != '\\0' && mqtt.connected()) mqtt.publish(topicDato, trama);\n}\n\n// =========================== COMANDOS ==========================\nvoid alRecibir(char *topic, byte *payload, unsigned int len) {\n  if (len == 0 || len >= TAM_TRAMA) { responder(\"ER\", \"LARGO\"); return; }\n\n  char msg[TAM_TRAMA];\n  memcpy(msg, payload, len);\n  msg[len] = '\\0';\n\n  char cuerpo[TAM_TRAMA];\n  if (!validar(msg, '#', cuerpo, sizeof(cuerpo))) { responder(\"ER\", \"FORMATO\"); return; }\n\n  tUltimoLatido = millis();\n  avisoSeguro   = false;\n\n  if (strcmp(cuerpo, \"P\") == 0) return;                 // latido\n\n  if (strcmp(cuerpo, \"A\") == 0) {\n    modoAuto = true;\n    responder(\"OK\", \"A\");\n    return;\n  }\n\n  if (strncmp(cuerpo, \"M,\", 2) == 0) {\n    if (strlen(cuerpo) != 3) { responder(\"ER\", \"FORMATO\"); return; }\n    if (cuerpo[2] == '1')      { modoAuto = false; aplicarPersiana(true,  true); responder(\"OK\", \"M1\"); return; }\n    if (cuerpo[2] == '0')      { modoAuto = false; aplicarPersiana(false, true); responder(\"OK\", \"M0\"); return; }\n    responder(\"ER\", \"RANGO\");\n    return;\n  }\n\n  if (strncmp(cuerpo, \"U,\", 2) == 0) {\n    int alto = 0, bajo = 0, consumido = 0;\n    if (sscanf(cuerpo + 2, \"%d,%d%n\", &alto, &bajo, &consumido) != 2 || cuerpo[2 + consumido] != '\\0') {\n      responder(\"ER\", \"FORMATO\");\n      return;\n    }\n    if (alto < (int)UMBRAL_MIN || alto > (int)UMBRAL_MAX ||\n        bajo < (int)UMBRAL_MIN || bajo > (int)UMBRAL_MAX || bajo >= alto) {\n      responder(\"ER\", \"RANGO\");\n      return;\n    }\n    umbralAlto = (uint16_t)alto;\n    umbralBajo = (uint16_t)bajo;\n    responder(\"OK\", \"U\");\n    return;\n  }\n\n  responder(\"ER\", \"COMANDO\");\n}\n\n// ======================== ENLACE / SEGURO ======================\nvoid vigilarEnlace(uint32_t ahora) {\n  if (!modoAuto && (ahora - tUltimoLatido > LIMITE_ENL)) {\n    modoAuto = true;\n    if (!avisoSeguro) {\n      avisoSeguro = true;\n      responder(\"EV\", \"AUTO_SEGURO\");   // enlace caido: vuelve a control local seguro\n    }\n  }\n}\n\n// ============================ RED ==============================\nvoid mantenerWiFi() {\n  if (WiFi.status() == WL_CONNECTED) return;\n  static uint32_t t = 0;\n  if (millis() - t < 5000) return;\n  t = millis();\n  WiFi.begin(WIFI_SSID, WIFI_PASS);\n}\n\nvoid mantenerMQTT() {\n  if (mqtt.connected()) return;\n  static uint32_t t = 0;\n  if (millis() - t < 3000) return;\n  t = millis();\n  if (mqtt.connect(clientId)) {\n    mqtt.subscribe(topicCmd);\n    responder(\"EV\", \"ONLINE\");\n  }\n}\n\n// ============================ SETUP ============================\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(PIN_LDR, INPUT);\n\n  servo.setPeriodHertz(50);\n  servo.attach(PIN_SERVO, 500, 2400);\n  servo.write(ANG_SEGURO);\n  persianaAbierta = true;\n\n  snprintf(topicDato, sizeof(topicDato), \"eva4/2026/persiana/%s/dato\", GRUPO);\n  snprintf(topicCmd,  sizeof(topicCmd),  \"eva4/2026/persiana/%s/cmd\",  GRUPO);\n  snprintf(topicAck,  sizeof(topicAck),  \"eva4/2026/persiana/%s/ack\",  GRUPO);\n  snprintf(clientId,  sizeof(clientId),  \"eva4-%s-%s\", ROL, GRUPO);\n\n  WiFi.mode(WIFI_STA);\n  WiFi.begin(WIFI_SSID, WIFI_PASS);\n\n  mqtt.setServer(MQTT_HOST, MQTT_PORT);\n  mqtt.setCallback(alRecibir);\n\n  tUltimoLatido = millis();\n  tLectura      = millis();\n  tEnvio        = millis();\n\n  Serial.println(F(\"Nodo A (sensor/actuador) listo\"));\n}\n\n// ============================ LOOP =============================\nvoid loop() {\n  mantenerWiFi();\n  if (WiFi.status() == WL_CONNECTED) {\n    mantenerMQTT();\n    mqtt.loop();\n  }\n\n  uint32_t ahora = millis();\n\n  if (ahora - tLectura >= PERIODO_LEC) {\n    tLectura  = ahora;\n    ultimaLuz = analogRead(PIN_LDR);\n    Serial.printf(\"[LDR] Luz detectada: %d\\n\", ultimaLuz);              // 12 bits por defecto: 0..4095\n    if (modoAuto) evaluarAuto(ultimaLuz);\n  }\n\n  if (ahora - tEnvio >= PERIODO_ENV && WiFi.status() == WL_CONNECTED) {\n    tEnvio = ahora;\n    publicarDato(ultimaLuz);\n  }\n\n  vigilarEnlace(ahora);\n}"
+      }
+    ],
+    "group-esp32-2": [
+      {
+        "name": "nodo_control.ino",
+        "content": "#include <WiFi.h>\n#include <PubSubClient.h>\n\n// ============================ CONFIG ============================\nconstexpr char     WIFI_SSID[]      = \"Velxio-GUEST\";\nconstexpr char     WIFI_PASS[]      = \"\";\nconstexpr char     MQTT_HOST[]      = \"broker.hivemq.com\";\nconstexpr uint16_t MQTT_PORT        = 1883;\nconstexpr char     GRUPO[]          = \"lrsm-iot4-29a26\";     // mismo valor en ambas placas\nconstexpr char     ROL[]            = \"B\";\n\nconstexpr uint8_t  PIN_LED          = 2;\nconstexpr uint32_t PERIODO_LATIDO   = 2000;            // ms entre latidos #P\nconstexpr uint32_t LIMITE_ENLACE    = 5000;            // ms sin dato -> SIN ENLACE\nconstexpr size_t   TAM_TRAMA        = 48;\nconstexpr size_t   TAM_LINEA        = 24;\n\n// ============================ ESTADO ============================\nWiFiClient   net;\nPubSubClient mqtt(net);\n\nchar topicDato[TAM_TRAMA];\nchar topicCmd[TAM_TRAMA];\nchar topicAck[TAM_TRAMA];\nchar clientId[TAM_LINEA];\n\nuint32_t tLatido     = 0;\nuint32_t tUltimoDato = 0;\nbool     sinEnlace   = false;\nchar     linea[TAM_LINEA];\nsize_t   idxLinea    = 0;\n\n// ========================== PROTOCOLO ==========================\nuint8_t checksum(const char *ini, const char *fin) {\n  uint8_t cs = 0;\n  for (const char *p = ini; p < fin; ++p) cs ^= (uint8_t)(*p);\n  return cs;\n}\n\nvoid construir(char *dst, size_t tam, char inicio, const char *cuerpo) {\n  int n = snprintf(dst, tam, \"%c%s*\", inicio, cuerpo);\n  if (n < 0 || (size_t)n + 3 > tam) { dst[0] = '\\0'; return; }\n  uint8_t cs = checksum(dst + 1, dst + n - 1);\n  snprintf(dst + n, tam - n, \"%02X\", (unsigned)cs);\n}\n\nbool validar(const char *msg, char inicioEsperado, char *cuerpo, size_t tamCuerpo) {\n  size_t len = strlen(msg);\n  if (len < 4 || len >= TAM_TRAMA) return false;\n  if (msg[0] != inicioEsperado) return false;\n  const char *ast = strchr(msg, '*');\n  if (ast == nullptr) return false;\n  size_t pos = (size_t)(ast - msg);\n  if (pos + 3 != len) return false;\n  char hex[3] = { ast[1], ast[2], '\\0' };\n  unsigned int recibido = 0;\n  if (sscanf(hex, \"%2X\", &recibido) != 1) return false;\n  if (recibido != checksum(msg + 1, ast)) return false;\n  size_t n = pos - 1;\n  if (n >= tamCuerpo) return false;\n  memcpy(cuerpo, msg + 1, n);\n  cuerpo[n] = '\\0';\n  return true;\n}\n\n// =========================== RECEPCION =========================\nvoid alRecibir(char *topic, byte *payload, unsigned int len) {\n  if (len == 0 || len >= TAM_TRAMA) return;\n\n  char msg[TAM_TRAMA];\n  memcpy(msg, payload, len);\n  msg[len] = '\\0';\n\n  char cuerpo[TAM_TRAMA];\n  if (!validar(msg, '$', cuerpo, sizeof(cuerpo))) {\n    Serial.println(F(\"[RX] trama invalida (formato/checksum)\"));\n    return;\n  }\n\n  if (strcmp(topic, topicDato) == 0) {\n    int  luz = 0, servo = 0, consumido = 0;\n    char modo = '?';\n    if (sscanf(cuerpo, \"D,%d,%d,%c%n\", &luz, &servo, &modo, &consumido) == 3 && cuerpo[consumido] == '\\0') {\n      tUltimoDato = millis();\n      if (sinEnlace) {\n        sinEnlace = false;\n        digitalWrite(PIN_LED, LOW);\n        Serial.println(F(\"[ENLACE] restablecido\"));\n      }\n      Serial.printf(\"[DATO] luz=%d servo=%s modo=%c\\n\", luz, servo ? \"ABIERTA\" : \"CERRADA\", modo);\n    } else {\n      Serial.println(F(\"[RX] dato con formato invalido\"));\n    }\n  } else if (strcmp(topic, topicAck) == 0) {\n    Serial.printf(\"[ACK] %s\\n\", cuerpo);\n  }\n}\n\n// ============================ ENVIO ============================\nvoid enviarComando(const char *cuerpo) {\n  char trama[TAM_TRAMA];\n  construir(trama, sizeof(trama), '#', cuerpo);\n  if (trama[0] == '\\0')      { Serial.println(F(\"[TX] trama invalida\")); return; }\n  if (!mqtt.connected())     { Serial.println(F(\"[TX] sin conexion MQTT\")); return; }\n  if (mqtt.publish(topicCmd, trama)) Serial.printf(\"[TX] %s\\n\", trama);\n  else                               Serial.println(F(\"[TX] fallo al publicar\"));\n}\n\nvoid procesarLinea(char *l) {\n  while (*l == ' ') ++l;\n  size_t n = strlen(l);\n  while (n > 0 && (l[n - 1] == ' ' || l[n - 1] == '\\r')) l[--n] = '\\0';\n  if (n == 0) return;\n\n  if (strcmp(l, \"on\") == 0)   { enviarComando(\"M,1\"); return; }\n  if (strcmp(l, \"off\") == 0)  { enviarComando(\"M,0\"); return; }\n  if (strcmp(l, \"auto\") == 0) { enviarComando(\"A\");   return; }\n  if (strcmp(l, \"ping\") == 0) { enviarComando(\"P\");   return; }\n\n  if (strncmp(l, \"u \", 2) == 0) {\n    int alto = 0, bajo = 0;\n    if (sscanf(l + 2, \"%d %d\", &alto, &bajo) == 2) {\n      char cuerpo[TAM_TRAMA];\n      snprintf(cuerpo, sizeof(cuerpo), \"U,%d,%d\", alto, bajo);\n      enviarComando(cuerpo);\n    } else {\n      Serial.println(F(\"[CMD] uso: u <alto> <bajo>   ej: u 2500 1800\"));\n    }\n    return;\n  }\n\n  Serial.println(F(\"[CMD] comandos: on | off | auto | ping | u <alto> <bajo>\"));\n}\n\nvoid leerSerial() {\n  while (Serial.available()) {\n    char c = (char)Serial.read();\n    if (c == '\\n' || c == '\\r') {\n      if (idxLinea > 0) {\n        linea[idxLinea] = '\\0';\n        procesarLinea(linea);\n        idxLinea = 0;\n      }\n    } else if (idxLinea < TAM_LINEA - 1) {\n      linea[idxLinea++] = c;\n    } else {\n      idxLinea = 0;\n      Serial.println(F(\"[CMD] linea demasiado larga\"));\n    }\n  }\n}\n\n// ============================ RED ==============================\nvoid mantenerWiFi() {\n  if (WiFi.status() == WL_CONNECTED) return;\n  static uint32_t t = 0;\n  if (millis() - t < 5000) return;\n  t = millis();\n  WiFi.begin(WIFI_SSID, WIFI_PASS);\n}\n\nvoid mantenerMQTT() {\n  if (mqtt.connected()) return;\n  static uint32_t t = 0;\n  if (millis() - t < 3000) return;\n  t = millis();\n  if (mqtt.connect(clientId)) {\n    mqtt.subscribe(topicDato);\n    mqtt.subscribe(topicAck);\n    Serial.println(F(\"[MQTT] conectado\"));\n  }\n}\n\n// ============================ SETUP ============================\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(PIN_LED, OUTPUT);\n  digitalWrite(PIN_LED, HIGH);                 // sin enlace hasta el primer dato\n\n  snprintf(topicDato, sizeof(topicDato), \"eva4/2026/persiana/%s/dato\", GRUPO);\n  snprintf(topicCmd,  sizeof(topicCmd),  \"eva4/2026/persiana/%s/cmd\",  GRUPO);\n  snprintf(topicAck,  sizeof(topicAck),  \"eva4/2026/persiana/%s/ack\",  GRUPO);\n  snprintf(clientId,  sizeof(clientId),  \"eva4-%s-%s\", ROL, GRUPO);\n\n  WiFi.mode(WIFI_STA);\n  WiFi.begin(WIFI_SSID, WIFI_PASS);\n\n  mqtt.setServer(MQTT_HOST, MQTT_PORT);\n  mqtt.setCallback(alRecibir);\n\n  tUltimoDato = millis();\n  tLatido     = millis();\n\n  Serial.println(F(\"Nodo B (control) listo. Comandos: on | off | auto | ping | u <alto> <bajo>\"));\n}\n\n// ============================ LOOP =============================\nvoid loop() {\n  mantenerWiFi();\n  if (WiFi.status() == WL_CONNECTED) {\n    mantenerMQTT();\n    mqtt.loop();\n  }\n\n  leerSerial();\n\n  uint32_t ahora = millis();\n\n  if (mqtt.connected() && (ahora - tLatido >= PERIODO_LATIDO)) {\n    tLatido = ahora;\n    enviarComando(\"P\");\n  }\n\n  if (!sinEnlace && (ahora - tUltimoDato > LIMITE_ENLACE)) {\n    sinEnlace = true;\n    digitalWrite(PIN_LED, HIGH);\n    Serial.println(F(\"[ENLACE] SIN ENLACE - revisar nodo sensor\"));\n  }\n}"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "photoresistor_sensor_1794249157545_pl9e1r9z3",
+      "metadataId": "photoresistor-sensor",
+      "x": 61.39124470718788,
+      "y": 403.991504634179,
+      "properties": {
+        "ledDO": false,
+        "ledPower": false,
+        "lux": 5
+      }
+    },
+    {
+      "id": "servo_1794249213728_bovrm1r9p",
+      "metadataId": "servo",
+      "x": 47.022801949058106,
+      "y": 71.43226982430986,
+      "properties": {
+        "angle": 0,
+        "horn": "single",
+        "hornColor": "#ccc"
+      }
+    },
+    {
+      "id": "led_1794421373292_uriindb44",
+      "metadataId": "led",
+      "x": 343.53264444148175,
+      "y": 117.44133357457955,
+      "properties": {
+        "value": false,
+        "brightness": 1,
+        "color": "red",
+        "lightColor": null,
+        "label": "",
+        "flip": false
+      }
+    },
+    {
+      "id": "resistor_220_1794421413200_2lb97033y",
+      "metadataId": "resistor-220",
+      "x": 430.0675381168041,
+      "y": 190.19678558185691,
+      "properties": {
+        "value": "220",
+        "rotation": 90
+      }
+    }
+  ],
+  "wires": [
+    {
+      "waypoints": [
+        {
+          "x": 276.159636218376,
+          "y": 452.91152906086353
+        },
+        {
+          "x": 276.159636218376,
+          "y": 331
+        }
+      ],
+      "id": "wire-1794249666592",
+      "start": {
+        "componentId": "photoresistor_sensor_1794249157545_pl9e1r9z3",
+        "pinName": "GND",
+        "x": 239.39124470718787,
+        "y": 435.991504634179
+      },
+      "end": {
+        "componentId": "esp32",
+        "pinName": "GND2",
+        "x": 213,
+        "y": 331
+      },
+      "color": "#000000",
+      "autoRouted": false
+    },
+    {
+      "waypoints": [
+        {
+          "x": 247.92114800936866,
+          "y": 442.91152906086353
+        },
+        {
+          "x": 247.92114800936866,
+          "y": 344
+        }
+      ],
+      "id": "wire-1794249681104",
+      "start": {
+        "componentId": "photoresistor_sensor_1794249157545_pl9e1r9z3",
+        "pinName": "VCC",
+        "x": 239.39124470718787,
+        "y": 425.991504634179
+      },
+      "end": {
+        "componentId": "esp32",
+        "pinName": "3V3",
+        "x": 213,
+        "y": 344
+      },
+      "color": "#cc0000",
+      "autoRouted": false
+    },
+    {
+      "waypoints": [
+        {
+          "x": 247.92114800936866,
+          "y": 455.491504634179
+        },
+        {
+          "x": 247.92114800936866,
+          "y": 487.83272561162806
+        },
+        {
+          "x": 30.409746155054208,
+          "y": 487.83272561162806
+        },
+        {
+          "x": 30.409746155054208,
+          "y": 204
+        }
+      ],
+      "id": "wire-1794249720351",
+      "start": {
+        "componentId": "photoresistor_sensor_1794249157545_pl9e1r9z3",
+        "pinName": "AO",
+        "x": 239.39124470718787,
+        "y": 455.491504634179
+      },
+      "end": {
+        "componentId": "esp32",
+        "pinName": "34",
+        "x": 85,
+        "y": 204
+      },
+      "color": "#22c55e",
+      "autoRouted": false
+    },
+    {
+      "waypoints": [
+        {
+          "x": 14.61641522696543,
+          "y": 136.93226982430986
+        },
+        {
+          "x": 14.61641522696543,
+          "y": 102.48163119386163
+        },
+        {
+          "x": 257.2073798973802,
+          "y": 102.48163119386163
+        },
+        {
+          "x": 257.2073798973802,
+          "y": 344
+        }
+      ],
+      "id": "wire-1794420542702",
+      "start": {
+        "componentId": "servo_1794249213728_bovrm1r9p",
+        "pinName": "V+",
+        "x": 53.022801949058106,
+        "y": 136.93226982430986
+      },
+      "end": {
+        "componentId": "esp32",
+        "pinName": "3V3",
+        "x": 213,
+        "y": 344
+      },
+      "color": "#cc0000",
+      "autoRouted": false
+    },
+    {
+      "waypoints": [
+        {
+          "x": 14.61641522696543,
+          "y": 127.43226982430986
+        },
+        {
+          "x": 14.61641522696543,
+          "y": 331
+        }
+      ],
+      "id": "wire-1794420581504",
+      "start": {
+        "componentId": "servo_1794249213728_bovrm1r9p",
+        "pinName": "GND",
+        "x": 53.022801949058106,
+        "y": 127.43226982430986
+      },
+      "end": {
+        "componentId": "esp32",
+        "pinName": "GND",
+        "x": 85,
+        "y": 331
+      },
+      "color": "#000000",
+      "autoRouted": false
+    },
+    {
+      "waypoints": [
+        {
+          "x": 21.40237381866317,
+          "y": 146.43226982430986
+        },
+        {
+          "x": 21.40237381866317,
+          "y": 255
+        }
+      ],
+      "id": "wire-1794420617285",
+      "start": {
+        "componentId": "servo_1794249213728_bovrm1r9p",
+        "pinName": "PWM",
+        "x": 53.022801949058106,
+        "y": 146.43226982430986
+      },
+      "end": {
+        "componentId": "esp32",
+        "pinName": "25",
+        "x": 85,
+        "y": 255
+      },
+      "color": "#22c55e",
+      "autoRouted": false
+    },
+    {
+      "waypoints": [
+        {
+          "x": 495.91753811680405,
+          "y": 161.53554691232338
+        },
+        {
+          "x": 374.53264444148175,
+          "y": 161.53554691232338
+        }
+      ],
+      "id": "wire-1794421522014",
+      "start": {
+        "componentId": "resistor_220_1794421413200_2lb97033y",
+        "pinName": "1",
+        "x": 495.91753811680405,
+        "y": 168.69678558185691
+      },
+      "end": {
+        "componentId": "led_1794421373292_uriindb44",
+        "pinName": "A",
+        "x": 374.53264444148175,
+        "y": 165.44133357457955
+      },
+      "color": "#22c55e",
+      "autoRouted": false
+    },
+    {
+      "waypoints": [
+        {
+          "x": 319.00523827236174,
+          "y": 165.44133357457955
+        },
+        {
+          "x": 319.00523827236174,
+          "y": 338.0141184364869
+        }
+      ],
+      "id": "wire-1794421552437",
+      "start": {
+        "componentId": "led_1794421373292_uriindb44",
+        "pinName": "C",
+        "x": 364.53264444148175,
+        "y": 165.44133357457955
+      },
+      "end": {
+        "componentId": "esp32-2",
+        "pinName": "GND",
+        "x": 337.9482244112879,
+        "y": 338.0141184364869
+      },
+      "color": "#000000",
+      "autoRouted": false
+    },
+    {
+      "waypoints": [
+        {
+          "x": 495.91753811680405,
+          "y": 313.0141184364869
+        }
+      ],
+      "id": "wire-1794421598437",
+      "start": {
+        "componentId": "esp32-2",
+        "pinName": "2",
+        "x": 465.9482244112879,
+        "y": 313.0141184364869
+      },
+      "end": {
+        "componentId": "resistor_220_1794421413200_2lb97033y",
+        "pinName": "2",
+        "x": 495.91753811680405,
+        "y": 227.49678558185693
+      },
+      "color": "#22c55e",
+      "autoRouted": false
+    }
+  ],
+  "activeBoardId": "esp32"
+}

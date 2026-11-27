@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "author": "Velxio",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-velxio-esp32",
+      "id": "esp32",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-photoresistor-sensor",
+      "id": "photoresistor_sensor_1794249157545_pl9e1r9z3",
+      "top": 267,
+      "left": -18,
+      "attrs": {
+        "ledDO": false,
+        "ledPower": false,
+        "lux": 5
+      }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "servo_1794249213728_bovrm1r9p",
+      "top": -66,
+      "left": -32,
+      "attrs": {
+        "angle": 0,
+        "horn": "single",
+        "hornColor": "#ccc"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_1794421373292_uriindb44",
+      "top": -20,
+      "left": 265,
+      "attrs": {
+        "value": false,
+        "brightness": 1,
+        "color": "red",
+        "lightColor": null,
+        "label": "",
+        "flip": false
+      }
+    },
+    {
+      "type": "wokwi-resistor-220",
+      "id": "resistor_220_1794421413200_2lb97033y",
+      "top": 53,
+      "left": 351,
+      "rotate": 90,
+      "attrs": {
+        "value": "220"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "photoresistor_sensor_1794249157545_pl9e1r9z3:GND",
+      "esp32:GND2",
+      "black",
+      []
+    ],
+    [
+      "photoresistor_sensor_1794249157545_pl9e1r9z3:VCC",
+      "esp32:3V3",
+      "#cc0000",
+      []
+    ],
+    [
+      "photoresistor_sensor_1794249157545_pl9e1r9z3:AO",
+      "esp32:34",
+      "#22c55e",
+      []
+    ],
+    [
+      "servo_1794249213728_bovrm1r9p:V+",
+      "esp32:3V3",
+      "#cc0000",
+      []
+    ],
+    [
+      "servo_1794249213728_bovrm1r9p:GND",
+      "esp32:GND",
+      "black",
+      []
+    ],
+    [
+      "servo_1794249213728_bovrm1r9p:PWM",
+      "esp32:25",
+      "#22c55e",
+      []
+    ],
+    [
+      "resistor_220_1794421413200_2lb97033y:1",
+      "led_1794421373292_uriindb44:A",
+      "#22c55e",
+      []
+    ]
+  ]
+}

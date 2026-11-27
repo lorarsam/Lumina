@@ -1,0 +1,37 @@
+name: eva2-lumina
+seed: 11
+duration: 120s
+environment: { preset: indoor_office, shadowing_sigma_db: 0 }
+nodes:
+  - id: nodo
+    board: esp32
+    firmware: ./nodo_a
+    position: [0, 0]
+    radios: [{ phy: wifi, channel: 5 }]
+  - id: phone
+    board: android
+    position: [6, 0]
+    radios: [{ phy: wifi, channel: 5 }]
+    android:
+      avd: Pixel8
+      apk: ../app/build/outputs/apk/debug/app-debug.apk
+      package: cl.inacap.lumina
+      activity: .MainActivity
+      extras:
+        board_url: "http://192.168.4.11/"
+        hzb_test: "1"
+        # En una copia local agregar hzb_key_hex con la clave efímera del firmware.
+timeline:
+  - { at: 85s, label: fuera-de-alcance, move: { node: phone, to: [200, 0] } }
+  - { at: 98s, label: enlace-restaurado, move: { node: phone, to: [6, 0] } }
+assertions:
+  - serial: { node: nodo, contains: "http listening on 80", within: 30s }
+  - serial: { node: phone, contains: "lectura guardada", within: 55s }
+  - serial: { node: phone, contains: "-> 200 ACK;UMBRAL", within: 65s }
+  - serial: { node: phone, contains: "-> 200 ACK;ACT:OFF", within: 75s }
+  - serial: { node: nodo, contains: "cmd OK ACT:ON", within: 75s }
+  - serial: { node: nodo, contains: "servo objetivo 45", within: 80s }
+  - serial: { node: phone, contains: "firma invalida -> 401", within: 80s }
+  - serial: { node: phone, contains: "repeticion -> 409", within: 80s }
+  - serial: { node: nodo, contains: "EV AUTO_SEGURO", within: 105s }
+  - serial: { node: phone, contains: "enlace recuperado", within: 120s }

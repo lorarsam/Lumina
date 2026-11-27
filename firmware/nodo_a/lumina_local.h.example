@@ -1,0 +1,11 @@
+#pragma once
+// Copiar a lumina_local.h (ignorado). Usar la misma clave en Lumina.
+#define LUMINA_HMAC_KEY_HEX ""
+
+// Para la demo con Hertzbench; en otro entorno, configurar la red de ese entorno.
+#define LUMINA_WIFI_SSID "Espressif"
+#define LUMINA_WIFI_PASSWORD ""
+#define LUMINA_WIFI_CHANNEL 5
+
+// Solo para pruebas reproducibles si QEMU no modela la entrada analógica:
+// #define LUMINA_HZB_SIM_ADC 25
