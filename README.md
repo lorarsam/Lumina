@@ -1,6 +1,8 @@
 # Lumina · EVA2
 
-Lumina controla y monitorea una persiana con un solo ESP32 por Wi‑Fi/HTTP local. Kotlin y Jetpack Compose implementan el acceso, Inicio, Calibración y Alertas. Room (SQLite) guarda la cuenta local, las lecturas, las alertas y un ajuste de calibración pendiente. Completar los nombres de los integrantes antes de entregar.
+Lumina controla y monitorea una persiana con un solo ESP32 por Wi‑Fi/HTTP local. Kotlin y Jetpack Compose implementan el acceso, Inicio, Calibración y Alertas. Room (SQLite) guarda la cuenta local, las lecturas, las alertas y un ajuste de calibración pendiente.
+
+**Autora:** Lorena Rojas.
 
 ## Nodo A
 
