@@ -87,7 +87,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends build-essential flex bison pkg-config \
-            libglib2.0-dev libpixman-1-dev libgcrypt20-dev libslirp-dev libfdt-dev zlib1g-dev
+            libglib2.0-dev libpixman-1-dev libgcrypt20-dev libslirp-dev libfdt-dev zlib1g-dev libpulse0
           source_dir="$RUNNER_TEMP/qemu-esp32-src"
           runtime_dir="$RUNNER_TEMP/qemu-esp32-runtime"
           mkdir -p "$source_dir" "$runtime_dir"
