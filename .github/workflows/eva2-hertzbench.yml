@@ -4,9 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       alcance:
-        description: ¿Qué quieres ejecutar después de verificar KVM?
+        description: ¿Qué prueba quieres ejecutar?
         type: choice
         options:
+          - diagnostico-esp32
           - ejemplo-oficial
           - ejemplo-y-lumina
         default: ejemplo-oficial
@@ -37,6 +38,7 @@ jobs:
       SEGUNDO_DISPOSITIVO: pixel_7
     steps:
       - name: Verificar acceso a KVM
+        if: inputs.alcance != 'diagnostico-esp32'
         run: |
           test -c /dev/kvm
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
@@ -63,11 +65,13 @@ jobs:
           python-version: '3.12'
 
       - uses: actions/setup-java@v4
+        if: inputs.alcance != 'diagnostico-esp32'
         with:
           distribution: temurin
           java-version: '21'
 
       - uses: gradle/actions/setup-gradle@v4
+        if: inputs.alcance != 'diagnostico-esp32'
         with:
           gradle-version: '8.13' # el ejemplo oficial no tiene wrapper
 
@@ -104,7 +108,18 @@ jobs:
           cd "$RUNNER_TEMP"
           rm -rf -- "$source_dir"
 
+      - name: Ejecutar el ejemplo oficial de ESP32 sin Android
+        if: inputs.alcance == 'diagnostico-esp32'
+        working-directory: herramienta-hertzbench/hertzbench
+        run: |
+          evidence="$RUNNER_TEMP/eva2-evidencia/diagnostico-esp32"
+          mkdir -p "$evidence"
+          # Este ejemplo reutiliza fw/web-node y comprueba que abra el servidor HTTP.
+          deno task lan run scenarios/examples/bridge-web-esp32.yaml --out "$evidence" 2>&1 | tee "$evidence/resultado.txt"
+          grep -qFx 'RESULT: PASS' "$evidence/resultado.txt"
+
       - name: Preparar el AVD del ejemplo oficial
+        if: inputs.alcance != 'diagnostico-esp32'
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$PATH"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/eva2-avds"
@@ -122,10 +137,12 @@ jobs:
           emulator -version
 
       - name: Compilar el APK del ejemplo oficial
+        if: inputs.alcance != 'diagnostico-esp32'
         working-directory: herramienta-hertzbench/hertzbench/examples/android/iot-app
         run: gradle --no-daemon assembleDebug
 
       - name: Ejecutar el ejemplo oficial Android + ESP32
+        if: inputs.alcance != 'diagnostico-esp32'
         working-directory: herramienta-hertzbench/hertzbench
         run: |
           evidence="$RUNNER_TEMP/eva2-evidencia/oficial"

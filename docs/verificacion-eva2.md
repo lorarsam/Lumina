@@ -1,0 +1,45 @@
+# Bitácora de verificación · Lumina EVA2
+
+**Estado:** las pruebas locales de Android están aprobadas. Falta obtener `RESULT: PASS` del escenario de Lumina en dos AVD. El informe distingue los resultados observados de las pruebas pendientes y de las hipótesis.
+
+## Resultados locales · Windows 11
+
+| Prueba | Resultado y alcance |
+|---|---|
+| APK Debug y pruebas unitarias | Compilación correcta; 5 pruebas aprobadas. Incluye checksum, validación de lecturas y umbrales, firma, confirmaciones y validación de URL. |
+| Android 17 (`Pixel_8`) | 11 pruebas instrumentadas aprobadas. Validan registro, persistencia y migración Room, navegación, historial, asistente de vinculación y comportamiento del panel ante un estado de desconexión. No prueban la radio entre los emuladores. |
+| Android 16 y Android 17 | `AccesoYRoomTest` confirmó que un login incorrecto se rechaza y que las lecturas y alertas persisten después de reabrir la base. |
+| Firmware | Compilación inicial con Arduino CLI, `esp32:esp32@2.0.17` y `ESP32Servo@1.1.2`. Las pruebas C++ locales cubrieron histéresis, posición intermedia, vencimiento manual y validación de datos. |
+| `hertzbench validate firmware/eva2.yaml` | Escenario aceptado: dos nodos, duración de 120 s y semilla 11. |
+| Ejemplo oficial `udp-3-scripted.yaml` | `RESULT: PASS` (5/5). Usó generadores de tráfico, sin firmware ESP32 ni Android. |
+| Ejecución con ESP32 en Windows | Bloqueada inicialmente por `libqemu-xtensa not found`. La biblioteca Xtensa no estaba disponible; también se observó un aviso de RAM en un intento anterior. Se migró la prueba integrada a GitHub Actions con Ubuntu 24.04. |
+
+## GitHub Actions · Hertzbench v0.4.4
+
+| Corrida | Resultado observado | Acción o decisión |
+|---|---|---|
+| [#1](https://github.com/lorarsam/Lumina/actions/runs/47891468113) | Acceso de lectura y escritura a `/dev/kvm` verificado. | Ampliar el flujo para compilar QEMU y ejecutar el ejemplo oficial. |
+| [#2](https://github.com/lorarsam/Lumina/actions/runs/47898026607) | QEMU Xtensa compiló. `avdmanager` no encontró el perfil `pixel_8`. | Elegir perfiles a partir del catálogo de `avdmanager`. |
+| [#3](https://github.com/lorarsam/Lumina/actions/runs/47899508342) | Se escogieron perfiles disponibles, pero el script no encontró `pixel8.avd/config.ini` donde lo esperaba. | Crear los AVD en un directorio explícito de la corrida. |
+| [#4](https://github.com/lorarsam/Lumina/actions/runs/47900039841) | `startup_failure` de GitHub Actions; no hubo trabajos ni logs del escenario. | Registrar como incidencia de arranque de la plataforma. |
+| [#5](https://github.com/lorarsam/Lumina/actions/runs/47900411090) | En cola sin trabajos al revisar; la cancelación forzada devolvió HTTP 409. | Las corridas posteriores sí arrancaron. Esta corrida no prueba Hertzbench. |
+| [#6](https://github.com/lorarsam/Lumina/actions/runs/47909446967) | Se creó el AVD y `emulator -version` falló por `libpulse.so.0`. | Instalar `libpulse0` en Ubuntu. |
+| [#7](https://github.com/lorarsam/Lumina/actions/runs/47915581321) | `android-web-esp32.yaml`: Android arrancó e intentó consultar `/status`. El ESP32 registró `POWERON_RESET` y `entry 0x400805e4`, pero no `http listening on 80`. Resultado: `FAIL`. Lumina no se ejecutó. | Aislar el firmware del ejemplo con `bridge-web-esp32.yaml`, que usa el mismo `fw/web-node` sin emulador Android. |
+
+En #7, el emulador Android fue **37.3.10.0** y completó el arranque en unos 66,6 s. Los tiempos negativos de inicio en `serial-web.log` están referidos al inicio de la fase medida, no al reloj de pared. Revisar `resultado.txt`, `serial-web.log`, `serial-phone.log`, `worker-web.stderr.log` y `phone-emulator.log` en el [artefacto de #7](https://github.com/lorarsam/Lumina/actions/runs/47915581321/artifacts/16103334042). El fallo del ejemplo no identifica por sí solo un defecto de Hertzbench: también puede deberse al runtime o al entorno del runner.
+
+## Material para el informe de factibilidad
+
+Usar la plantilla institucional `TI3V42_U4_S9_Plantilla_Informe.docx` para el documento final (hasta 25 páginas, referencias APA 6.ª). Esta bitácora sustenta sobre todo las secciones **Pruebas y validación** e **Impacto de limitaciones y restricciones**.
+
+- **Sensor y actuador:** usar el esquema de `referencia-eva1/diagram.json` y los datos comprobables del README. Distinguir el LED y su resistencia de **220 Ω** como parte de EVA1. No atribuir al servo un modelo ni una posición física medida.
+- **Comunicación inalámbrica:** ESP32 con Wi‑Fi simulado; describir el enlace HTTP, la verificación HMAC de los comandos, el contador antirrepetición y el retorno al modo automático. No atribuir cifrado al HTTP actual ni reportar ensayos físicos de antena.
+- **Aplicación móvil:** capturar las pantallas de Lumina y usar la matriz anterior para diferenciar persistencia, validación del contrato y pruebas de integración.
+- **Factibilidad:** analizar al menos tres entornos de aplicación. Separar viabilidad técnica, costos estimados, restricciones y recomendaciones por entorno; distinguir la alineación con buenas prácticas OT de una certificación que no se ha verificado.
+- **Conclusiones:** actualizar después de las pruebas. Para la entrega aún faltan los `RESULT: PASS` de Lumina en dos AVD y la demostración.
+
+## Fuentes de verificación
+
+- INACAP. *Guía de desarrollo EVA2: tu app Android controla tu prototipo, probado en Hertzbench* (pp. 1–9).
+- Hertzbench v0.4.4. [Prueba de ESP32 y preparación del runtime Xtensa](https://github.com/Rixmerz/hertzbench/blob/v0.4.4/hertzbench/docs/e2e-esp32.md).
+- Hertzbench v0.4.4. Escenarios oficiales [Android + ESP32](https://github.com/Rixmerz/hertzbench/blob/v0.4.4/hertzbench/scenarios/examples/android-web-esp32.yaml) y [ESP32 con puente HTTP](https://github.com/Rixmerz/hertzbench/blob/v0.4.4/hertzbench/scenarios/examples/bridge-web-esp32.yaml).
