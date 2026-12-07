@@ -33,7 +33,7 @@ jobs:
       HERTZBENCH_REF: e858be873bd73fbfa0685d9e23fd4171c9a56b51 # v0.4.4
       QEMU_REF: 9c2989840853e3b47cd1d9cbd38ce8ba41af260a
       ANDROID_IMAGE: system-images;android-36;google_apis;x86_64
-      LUMINA_COMPILE_SDK: '37'
+      LUMINA_COMPILE_SDK_PACKAGE: platforms;android-37.0
       PRIMER_DISPOSITIVO: pixel_8
       SEGUNDO_DISPOSITIVO: pixel_7
     steps:
@@ -154,7 +154,7 @@ jobs:
         if: inputs.alcance == 'ejemplo-y-lumina'
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          sdkmanager --install "platforms;android-$LUMINA_COMPILE_SDK"
+          sdkmanager --install "$LUMINA_COMPILE_SDK_PACKAGE"
           arduino-cli lib install 'ESP32Servo@1.1.2'
           ./gradlew --no-daemon :app:assembleDebug
           # Reutiliza el primer AVD; el segundo tiene un perfil distinto y comparte la imagen del SDK.

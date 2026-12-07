@@ -26,10 +26,13 @@
 | [#6](https://github.com/lorarsam/Lumina/actions/runs/47909446967) | Se creó el AVD y `emulator -version` falló por `libpulse.so.0`. | Instalar `libpulse0` en Ubuntu. |
 | [#7](https://github.com/lorarsam/Lumina/actions/runs/47915581321) | `android-web-esp32.yaml`: Android arrancó e intentó consultar `/status`. El ESP32 registró `POWERON_RESET` y `entry 0x400805e4`, pero no `http listening on 80`. Resultado: `FAIL`. Lumina no se ejecutó. | Aislar el firmware del ejemplo con `bridge-web-esp32.yaml`, que usa el mismo `fw/web-node` sin emulador Android. |
 | [#8](https://github.com/lorarsam/Lumina/actions/runs/47919926451) | `bridge-web-esp32.yaml`, sin AVD: el ESP32 registró `http listening on 80` a los 2,325 s desde el inicio de la medición. `RESULT: PASS` (1/1). | Confirmado el arranque del servidor sin Android. La diferencia con #7 orienta el diagnóstico hacia la ejecución integrada, pero no identifica la causa. |
+| [#9](https://github.com/lorarsam/Lumina/actions/runs/47921571884) | `android-web-esp32.yaml`: el ESP32 inició el servidor, recibió `GET /status` y Android registró HTTP 200. `RESULT: PASS` del ejemplo oficial. El job falló en el paso posterior: `sdkmanager` no encontró `platforms;android-37`. | Corregir el identificador a `platforms;android-37.0`, tal como figura en el catálogo de Google. No hubo una corrida de Lumina. |
 
 En #7, el emulador Android fue **37.3.10.0** y completó el arranque en unos 66,6 s. Los tiempos negativos de inicio en `serial-web.log` están referidos al inicio de la fase medida, no al reloj de pared. Revisar `resultado.txt`, `serial-web.log`, `serial-phone.log`, `worker-web.stderr.log` y `phone-emulator.log` en el [artefacto de #7](https://github.com/lorarsam/Lumina/actions/runs/47915581321/artifacts/16103334042). El fallo del ejemplo no identifica por sí solo un defecto de Hertzbench: también puede deberse al runtime o al entorno del runner.
 
 El [artefacto de #8](https://github.com/lorarsam/Lumina/actions/runs/47919926451/artifacts/16105811049) contiene el informe, el serial del ESP32 y las métricas. La aserción valida el inicio del servidor; esta corrida no prueba una solicitud HTTP desde Android ni el escenario de Lumina.
+
+El [artefacto de #9](https://github.com/lorarsam/Lumina/actions/runs/47921571884/artifacts/16106680883) sí verifica la comunicación en el ejemplo oficial. La diferencia entre #7 y #9 indica que el fallo anterior no se reprodujo en el segundo intento; no se atribuye una causa definitiva.
 
 ## Material para el informe de factibilidad
 
