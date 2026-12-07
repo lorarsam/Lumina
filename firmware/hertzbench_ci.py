@@ -61,6 +61,16 @@ def crear_avd(imagen, avd, dispositivo):
     config.write_text("\n".join([*lineas, "hw.ramSize=2048", ""]), encoding="utf-8")
 
 
+def perfiles_avd(primero, segundo):
+    listado = subprocess.check_output(["avdmanager", "list", "device"], text=True)
+    ids = re.findall(r'^id:\s*\d+\s+or\s+"([^"\r\n]+)"', listado, re.MULTILINE)
+    telefonos = [identificador for identificador in ids if re.fullmatch(r"pixel(?:_[0-9]+[a-z]*)?(?:_xl|_pro)?", identificador)]
+    preferencias = dict.fromkeys([*(p for p in (primero, segundo) if p in telefonos), *reversed(telefonos)])
+    if len(preferencias) < 2:
+        raise ValueError("avdmanager no ofrece dos perfiles de teléfono Pixel")
+    return list(preferencias)[:2]
+
+
 def preparar(temporal, avd, url, adc):
     escenario = yaml.safe_load((FIRMWARE / "eva2.yaml").read_text(encoding="utf-8"))
     (nodo,) = (node for node in escenario["nodes"] if node["board"] == "esp32")
@@ -134,6 +144,9 @@ def main():
     sub = parser.add_subparsers(dest="comando", required=True)
     avd = sub.add_parser("avd")
     avd.add_argument("escenario", type=Path)
+    perfiles = sub.add_parser("perfiles")
+    perfiles.add_argument("primero")
+    perfiles.add_argument("segundo")
     crear = sub.add_parser("crear-avd")
     crear.add_argument("imagen")
     crear.add_argument("avd", type=nombre_avd)
@@ -147,6 +160,9 @@ def main():
     args = parser.parse_args()
     if args.comando == "avd":
         print(nombre_avd(nodo_android(yaml.safe_load(args.escenario.read_text(encoding="utf-8")))["avd"]))
+        return 0
+    if args.comando == "perfiles":
+        print(*perfiles_avd(args.primero, args.segundo))
         return 0
     if args.comando == "crear-avd":
         crear_avd(args.imagen, args.avd, args.dispositivo)

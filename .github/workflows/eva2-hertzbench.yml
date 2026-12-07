@@ -110,8 +110,12 @@ jobs:
           sdkmanager --install 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' "$ANDROID_IMAGE"
           example_dir="$GITHUB_WORKSPACE/herramienta-hertzbench/hertzbench"
           avd=$(python firmware/hertzbench_ci.py avd "$example_dir/scenarios/examples/android-web-esp32.yaml")
-          python firmware/hertzbench_ci.py crear-avd "$ANDROID_IMAGE" "$avd" "$PRIMER_DISPOSITIVO"
+          perfiles=$(python firmware/hertzbench_ci.py perfiles "$PRIMER_DISPOSITIVO" "$SEGUNDO_DISPOSITIVO")
+          read -r perfil_primero perfil_segundo <<< "$perfiles"
+          echo "Perfiles disponibles seleccionados: $perfil_primero y $perfil_segundo"
+          python firmware/hertzbench_ci.py crear-avd "$ANDROID_IMAGE" "$avd" "$perfil_primero"
           echo "AVD_OFICIAL=$avd" >> "$GITHUB_ENV"
+          echo "PERFIL_SEGUNDO=$perfil_segundo" >> "$GITHUB_ENV"
           emulator -version
 
       - name: Compilar el APK del ejemplo oficial
@@ -133,9 +137,8 @@ jobs:
           sdkmanager --install "platforms;android-$LUMINA_COMPILE_SDK"
           arduino-cli lib install 'ESP32Servo@1.1.2'
           ./gradlew --no-daemon :app:assembleDebug
-          test "$PRIMER_DISPOSITIVO" != "$SEGUNDO_DISPOSITIVO"
           # Reutiliza el primer AVD; el segundo tiene un perfil distinto y comparte la imagen del SDK.
-          python firmware/hertzbench_ci.py crear-avd "$ANDROID_IMAGE" "$SEGUNDO_DISPOSITIVO" "$SEGUNDO_DISPOSITIVO"
+          python firmware/hertzbench_ci.py crear-avd "$ANDROID_IMAGE" "$PERFIL_SEGUNDO" "$PERFIL_SEGUNDO"
 
       - name: Ejecutar Lumina en dos AVD, uno a la vez
         if: inputs.alcance == 'ejemplo-y-lumina'
@@ -144,7 +147,7 @@ jobs:
           ADC_DEMO: ${{ inputs.adc_demo }}
         run: |
           estado=0
-          for avd in "$AVD_OFICIAL" "$SEGUNDO_DISPOSITIVO"; do
+          for avd in "$AVD_OFICIAL" "$PERFIL_SEGUNDO"; do
             python firmware/hertzbench_ci.py lumina \
               --avd "$avd" --url "$URL_NODO" --adc "$ADC_DEMO" \
               --hertzbench "$GITHUB_WORKSPACE/herramienta-hertzbench/hertzbench" \
