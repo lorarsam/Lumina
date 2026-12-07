@@ -6,6 +6,8 @@ En **Actions → EVA2 - Hertzbench → Run workflow**, selecciona `main` y el al
 - **`ejemplo-oficial`** comprueba KVM, prepara QEMU Xtensa y ejecuta el escenario oficial Android + ESP32.
 - **`ejemplo-y-lumina`** ejecuta primero el mismo ejemplo. Solo si pasa, arranca Lumina dos veces, con AVD de perfiles distintos y una ejecución por vez.
 
+La opción **`preparar_snapshot`** está activada por defecto. En los escenarios con Android, Hertzbench arranca el AVD y guarda su estado antes de iniciar la simulación. La copia temporal del ejemplo conserva las aserciones del original; solo cambia el modo de arranque y resuelve las rutas del firmware y APK. Para repetir la prueba con arranque en frío, desmarca esa opción. Compara `preparacion.log`, `phone-emulator.log` y `serial-web.log` en el artefacto.
+
 Puedes dejar vacía **`url_nodo`** para usar la URL del escenario. **`adc_demo`** también es opcional: vacío conserva la entrada analógica; un valor de 0 a 4095 activa el modo de lectura simulada identificado por el firmware y la app. Cada corrida de Lumina crea su propia clave de prueba en una carpeta temporal.
 
 En **Summary → Artifacts**, descarga `evidencia-eva2-…`. Revisa `resultado.txt` en cada carpeta y conserva los dos `RESULT: PASS` de Lumina junto a sus logs. Si una prueba falla, el artefacto de una corrida iniciada conserva el diagnóstico. La evidencia excluye escenarios locales, firmware compilado y capturas de red.

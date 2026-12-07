@@ -11,6 +11,10 @@ on:
           - ejemplo-oficial
           - ejemplo-y-lumina
         default: ejemplo-oficial
+      preparar_snapshot:
+        description: Preparar el AVD antes del ESP32 (desmarcar para comparar con arranque en frío)
+        type: boolean
+        default: true
       url_nodo:
         description: URL del Nodo A para Lumina (opcional; por defecto usa el escenario)
         type: string
@@ -141,13 +145,29 @@ jobs:
         working-directory: herramienta-hertzbench/hertzbench/examples/android/iot-app
         run: gradle --no-daemon assembleDebug
 
-      - name: Ejecutar el ejemplo oficial Android + ESP32
-        if: inputs.alcance != 'diagnostico-esp32'
+      - name: Preparar snapshot del AVD oficial
+        if: inputs.alcance != 'diagnostico-esp32' && inputs.preparar_snapshot
         working-directory: herramienta-hertzbench/hertzbench
         run: |
           evidence="$RUNNER_TEMP/eva2-evidencia/oficial"
           mkdir -p "$evidence"
-          deno task hertzbench run scenarios/examples/android-web-esp32.yaml --out "$evidence" 2>&1 | tee "$evidence/resultado.txt"
+          deno task hertzbench android prepare "$AVD_OFICIAL" 2>&1 | tee "$evidence/preparacion.log"
+
+      - name: Ejecutar el ejemplo oficial Android + ESP32
+        if: inputs.alcance != 'diagnostico-esp32'
+        working-directory: herramienta-hertzbench/hertzbench
+        env:
+          USAR_SNAPSHOT: ${{ inputs.preparar_snapshot }}
+        run: |
+          evidence="$RUNNER_TEMP/eva2-evidencia/oficial"
+          mkdir -p "$evidence"
+          escenario=scenarios/examples/android-web-esp32.yaml
+          if [[ "$USAR_SNAPSHOT" == 'true' ]]; then
+            copia=$(mktemp "$RUNNER_TEMP/ejemplo-snapshot-XXXXXX.yaml")
+            python "$GITHUB_WORKSPACE/firmware/hertzbench_ci.py" escenario-snapshot "$escenario" "$copia"
+            escenario="$copia"
+          fi
+          deno task hertzbench run "$escenario" --out "$evidence" 2>&1 | tee "$evidence/resultado.txt"
           grep -qFx 'RESULT: PASS' "$evidence/resultado.txt"
 
       - name: Compilar Lumina y preparar los dos AVD
@@ -160,16 +180,28 @@ jobs:
           # Reutiliza el primer AVD; el segundo tiene un perfil distinto y comparte la imagen del SDK.
           python firmware/hertzbench_ci.py crear-avd "$ANDROID_IMAGE" "$PERFIL_SEGUNDO" "$PERFIL_SEGUNDO"
 
+      - name: Preparar snapshot del segundo AVD
+        if: inputs.alcance == 'ejemplo-y-lumina' && inputs.preparar_snapshot
+        working-directory: herramienta-hertzbench/hertzbench
+        run: |
+          evidence="$RUNNER_TEMP/eva2-evidencia/$PERFIL_SEGUNDO"
+          mkdir -p "$evidence"
+          deno task hertzbench android prepare "$PERFIL_SEGUNDO" 2>&1 | tee "$evidence/preparacion.log"
+
       - name: Ejecutar Lumina en dos AVD, uno a la vez
         if: inputs.alcance == 'ejemplo-y-lumina'
         env:
           URL_NODO: ${{ inputs.url_nodo }}
           ADC_DEMO: ${{ inputs.adc_demo }}
+          USAR_SNAPSHOT: ${{ inputs.preparar_snapshot }}
         run: |
           estado=0
+          modo=()
+          if [[ "$USAR_SNAPSHOT" == 'true' ]]; then modo+=(--snapshot); fi
           for avd in "$AVD_OFICIAL" "$PERFIL_SEGUNDO"; do
             python firmware/hertzbench_ci.py lumina \
               --avd "$avd" --url "$URL_NODO" --adc "$ADC_DEMO" \
+              "${modo[@]}" \
               --hertzbench "$GITHUB_WORKSPACE/herramienta-hertzbench/hertzbench" \
               --evidencia "$RUNNER_TEMP/eva2-evidencia/$avd" || estado=1
           done
@@ -182,6 +214,7 @@ jobs:
           name: evidencia-eva2-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/eva2-evidencia/*/resultado.txt
+            ${{ runner.temp }}/eva2-evidencia/*/preparacion.log
             ${{ runner.temp }}/eva2-evidencia/*/serial-*.log
             ${{ runner.temp }}/eva2-evidencia/*/worker-*.stderr.log
             ${{ runner.temp }}/eva2-evidencia/*/*-emulator.log

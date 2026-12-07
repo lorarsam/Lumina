@@ -25,6 +25,18 @@ def nodo_android(scenario):
     return phone
 
 
+def escenario_snapshot(origen, destino):
+    origen = origen.resolve()
+    escenario = yaml.safe_load(origen.read_text(encoding="utf-8"))
+    for nodo in escenario["nodes"]:
+        if isinstance(nodo.get("firmware"), str):
+            nodo["firmware"] = str((origen.parent / nodo["firmware"]).resolve())
+    phone = nodo_android(escenario)
+    phone["apk"] = str((origen.parent / phone["apk"]).resolve())
+    phone["snapshot"] = True
+    destino.write_text(yaml.safe_dump(escenario, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+
 def nombre_avd(value):
     if not re.fullmatch(r"[a-zA-Z0-9_.-]+", value) or value in (".", ".."):
         raise argparse.ArgumentTypeError("Nombre de AVD no válido")
@@ -73,7 +85,7 @@ def perfiles_avd(primero, segundo):
     return list(preferencias)[:2]
 
 
-def preparar(temporal, avd, url, adc):
+def preparar(temporal, avd, url, adc, snapshot=False):
     escenario = yaml.safe_load((FIRMWARE / "eva2.yaml").read_text(encoding="utf-8"))
     (nodo,) = (node for node in escenario["nodes"] if node["board"] == "esp32")
     sketch = (FIRMWARE / nodo["firmware"]).resolve()
@@ -96,6 +108,8 @@ def preparar(temporal, avd, url, adc):
     phone = nodo_android(escenario)
     phone["avd"] = avd
     phone["apk"] = str((FIRMWARE / phone["apk"]).resolve())
+    if snapshot:
+        phone["snapshot"] = True
     phone["extras"]["board_url"] = url or url_local(phone["extras"]["board_url"])
     phone["extras"]["hzb_key_hex"] = clave
     config = temporal / "eva2.yaml"
@@ -120,7 +134,7 @@ def correr(args):
         raise ValueError("ADC fuera de rango: usa 0–4095 o deja el campo vacío")
     with tempfile.TemporaryDirectory(prefix="lumina-eva2-") as tmp:
         temporal = Path(tmp)
-        config, clave = preparar(temporal, args.avd, url, adc)
+        config, clave = preparar(temporal, args.avd, url, adc, snapshot=args.snapshot)
         raw = temporal / "resultados"
         raw.mkdir()
         informe = raw / "resultado.txt"
@@ -146,6 +160,9 @@ def main():
     sub = parser.add_subparsers(dest="comando", required=True)
     avd = sub.add_parser("avd")
     avd.add_argument("escenario", type=Path)
+    snapshot = sub.add_parser("escenario-snapshot")
+    snapshot.add_argument("origen", type=Path)
+    snapshot.add_argument("destino", type=Path)
     perfiles = sub.add_parser("perfiles")
     perfiles.add_argument("primero")
     perfiles.add_argument("segundo")
@@ -157,11 +174,15 @@ def main():
     lumina.add_argument("--avd", required=True, type=nombre_avd)
     lumina.add_argument("--url", default="")
     lumina.add_argument("--adc", default="")
+    lumina.add_argument("--snapshot", action="store_true")
     lumina.add_argument("--hertzbench", required=True, type=Path)
     lumina.add_argument("--evidencia", required=True, type=Path)
     args = parser.parse_args()
     if args.comando == "avd":
         print(nombre_avd(nodo_android(yaml.safe_load(args.escenario.read_text(encoding="utf-8")))["avd"]))
+        return 0
+    if args.comando == "escenario-snapshot":
+        escenario_snapshot(args.origen, args.destino)
         return 0
     if args.comando == "perfiles":
         print(*perfiles_avd(args.primero, args.segundo))
