@@ -49,13 +49,15 @@ def url_local(value):
 
 
 def crear_avd(imagen, avd, dispositivo):
-    anuncios = subprocess.run(
-        ["avdmanager", "create", "avd", "--name", avd, "--package", imagen, "--device", dispositivo],
-        input="no\n", text=True,
+    android_home = Path(os.environ.get("ANDROID_USER_HOME") or Path.home() / ".android")
+    avd_home = Path(os.environ.get("ANDROID_AVD_HOME") or android_home / "avd").resolve()
+    avd_home.mkdir(parents=True, exist_ok=True)
+    ruta = avd_home / f"{avd}.avd"
+    subprocess.run(
+        ["avdmanager", "create", "avd", "--name", avd, "--package", imagen, "--device", dispositivo, "--path", str(ruta)],
+        input="no\n", text=True, check=True,
     )
-    anuncios.check_returncode()
-    avd_home = Path(os.environ.get("ANDROID_AVD_HOME") or Path(os.environ.get("ANDROID_USER_HOME", Path.home() / ".android")) / "avd")
-    config = avd_home / f"{avd}.avd" / "config.ini"
+    config = ruta / "config.ini"
     texto = config.read_text(encoding="utf-8")
     lineas = [line for line in texto.splitlines() if line.split("=", 1)[0] != "hw.ramSize"]
     config.write_text("\n".join([*lineas, "hw.ramSize=2048", ""]), encoding="utf-8")

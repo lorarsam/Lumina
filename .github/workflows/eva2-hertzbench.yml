@@ -107,6 +107,8 @@ jobs:
       - name: Preparar el AVD del ejemplo oficial
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/eva2-avds"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           sdkmanager --install 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' "$ANDROID_IMAGE"
           example_dir="$GITHUB_WORKSPACE/herramienta-hertzbench/hertzbench"
           avd=$(python firmware/hertzbench_ci.py avd "$example_dir/scenarios/examples/android-web-esp32.yaml")
@@ -116,6 +118,7 @@ jobs:
           python firmware/hertzbench_ci.py crear-avd "$ANDROID_IMAGE" "$avd" "$perfil_primero"
           echo "AVD_OFICIAL=$avd" >> "$GITHUB_ENV"
           echo "PERFIL_SEGUNDO=$perfil_segundo" >> "$GITHUB_ENV"
+          emulator -list-avds | grep -xF "$avd"
           emulator -version
 
       - name: Compilar el APK del ejemplo oficial
