@@ -55,6 +55,31 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Leer la versión de Java de Lumina
+        if: inputs.alcance == 'ejemplo-y-lumina'
+        id: lumina-java
+        run: |
+          version=$(sed -n 's/^toolchainVersion=\([0-9][0-9]*\)\r\?$/\1/p' gradle/gradle-daemon-jvm.properties)
+          if [[ ! "$version" =~ ^[0-9]+$ ]]; then
+            echo '::error::No se encontró una única versión de Java en gradle/gradle-daemon-jvm.properties'
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Instalar el JDK de Lumina
+        if: inputs.alcance == 'ejemplo-y-lumina'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ steps.lumina-java.outputs.version }}
+
+      - name: Compilar el APK de Lumina
+        if: inputs.alcance == 'ejemplo-y-lumina'
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager --install "$LUMINA_COMPILE_SDK_PACKAGE"
+          ./gradlew --no-daemon --no-configuration-cache -Porg.gradle.java.installations.auto-download=false :app:assembleDebug
+
       - name: Descargar el código de Hertzbench
         uses: actions/checkout@v4
         with:
@@ -71,7 +96,8 @@ jobs:
         with:
           python-version: '3.12'
 
-      - uses: actions/setup-java@v4
+      - name: Instalar el JDK del ejemplo oficial
+        uses: actions/setup-java@v4
         if: inputs.alcance != 'diagnostico-esp32'
         with:
           distribution: temurin
@@ -175,13 +201,11 @@ jobs:
           deno task hertzbench run "$escenario" --out "$evidence" 2>&1 | tee "$evidence/resultado.txt"
           grep -qFx 'RESULT: PASS' "$evidence/resultado.txt"
 
-      - name: Compilar Lumina y preparar los dos AVD
+      - name: Preparar el firmware de Lumina y el segundo AVD
         if: inputs.alcance == 'ejemplo-y-lumina'
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          sdkmanager --install "$LUMINA_COMPILE_SDK_PACKAGE"
           arduino-cli lib install 'ESP32Servo@1.1.2'
-          ./gradlew --no-daemon :app:assembleDebug
           # Reutiliza el primer AVD; el segundo tiene un perfil distinto y comparte la imagen del SDK.
           python firmware/hertzbench_ci.py crear-avd "$ANDROID_IMAGE" "$PERFIL_SEGUNDO" "$PERFIL_SEGUNDO"
 
