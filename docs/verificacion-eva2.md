@@ -50,6 +50,8 @@ Tras quitar la declaración de Foojay, la copia local en Windows compiló el APK
 
 El [artefacto de #15](https://github.com/lorarsam/Lumina/actions/runs/47958740009/artifacts/16122739194) documenta el contraste con arranque en frío. Las corridas #12, #14 y #15 son evidencia para reportar un problema intermitente del ejemplo oficial en este entorno. Los síntomas difieren entre corridas y no permiten atribuirlos a una única causa.
 
+**Reporte a los mantenedores:** [Hertzbench #127](https://github.com/Rixmerz/hertzbench/issues/127) registra el entorno, los pasos de reproducción y las corridas con y sin snapshot. El reporte documenta la incidencia según la opción A de la guía EVA2 (pág. 8). Los dos `RESULT: PASS` del escenario propio de Lumina siguen pendientes.
+
 ## Material para el informe de factibilidad
 
 Usar la plantilla institucional `TI3V42_U4_S9_Plantilla_Informe.docx` para el documento final (hasta 25 páginas, referencias APA 6.ª). Esta bitácora sustenta sobre todo las secciones **Pruebas y validación** e **Impacto de limitaciones y restricciones**.

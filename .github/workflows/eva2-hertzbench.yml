@@ -8,6 +8,7 @@ on:
         type: choice
         options:
           - diagnostico-esp32
+          - diagnostico-lumina
           - ejemplo-oficial
           - ejemplo-y-lumina
         default: ejemplo-oficial
@@ -34,6 +35,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
+      ALCANCE: ${{ inputs.alcance }}
+      USAR_SNAPSHOT: ${{ inputs.preparar_snapshot }}
       HERTZBENCH_REF: e858be873bd73fbfa0685d9e23fd4171c9a56b51 # v0.4.4
       QEMU_REF: 9c2989840853e3b47cd1d9cbd38ce8ba41af260a
       ANDROID_IMAGE: system-images;android-36;google_apis;x86_64
@@ -55,8 +58,21 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Registrar versión y modalidad de prueba
+        run: |
+          evidence="$RUNNER_TEMP/eva2-evidencia"
+          mkdir -p "$evidence"
+          {
+            printf 'commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'ref=%s\n' "$GITHUB_REF"
+            printf 'alcance=%s\n' "$ALCANCE"
+            printf 'snapshot=%s\n' "$USAR_SNAPSHOT"
+            printf 'hertzbench=%s\n' "$HERTZBENCH_REF"
+            printf 'qemu=%s\n' "$QEMU_REF"
+          } | tee "$evidence/version.txt"
+
       - name: Leer la versión de Java de Lumina
-        if: inputs.alcance == 'ejemplo-y-lumina'
+        if: inputs.alcance == 'ejemplo-y-lumina' || inputs.alcance == 'diagnostico-lumina'
         id: lumina-java
         run: |
           version=$(sed -n 's/^toolchainVersion=\([0-9][0-9]*\)\r\?$/\1/p' gradle/gradle-daemon-jvm.properties)
@@ -67,14 +83,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Instalar el JDK de Lumina
-        if: inputs.alcance == 'ejemplo-y-lumina'
+        if: inputs.alcance == 'ejemplo-y-lumina' || inputs.alcance == 'diagnostico-lumina'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: ${{ steps.lumina-java.outputs.version }}
 
       - name: Compilar el APK de Lumina
-        if: inputs.alcance == 'ejemplo-y-lumina'
+        if: inputs.alcance == 'ejemplo-y-lumina' || inputs.alcance == 'diagnostico-lumina'
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           evidence="$RUNNER_TEMP/eva2-evidencia/compilacion"
@@ -101,13 +117,13 @@ jobs:
 
       - name: Instalar el JDK del ejemplo oficial
         uses: actions/setup-java@v4
-        if: inputs.alcance != 'diagnostico-esp32'
+        if: inputs.alcance == 'ejemplo-oficial' || inputs.alcance == 'ejemplo-y-lumina'
         with:
           distribution: temurin
           java-version: '21'
 
       - uses: gradle/actions/setup-gradle@v4
-        if: inputs.alcance != 'diagnostico-esp32'
+        if: inputs.alcance == 'ejemplo-oficial' || inputs.alcance == 'ejemplo-y-lumina'
         with:
           gradle-version: '8.13' # el ejemplo oficial no tiene wrapper
 
@@ -154,43 +170,52 @@ jobs:
           deno task lan run scenarios/examples/bridge-web-esp32.yaml --out "$evidence" 2>&1 | tee "$evidence/resultado.txt"
           grep -qFx 'RESULT: PASS' "$evidence/resultado.txt"
 
-      - name: Preparar el AVD del ejemplo oficial
+      - name: Preparar el primer AVD
         if: inputs.alcance != 'diagnostico-esp32'
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$PATH"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/eva2-avds"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          sdkmanager --install 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' "$ANDROID_IMAGE"
-          example_dir="$GITHUB_WORKSPACE/herramienta-hertzbench/hertzbench"
-          avd=$(python firmware/hertzbench_ci.py avd "$example_dir/scenarios/examples/android-web-esp32.yaml")
+          paquetes=('platform-tools' 'emulator' "$ANDROID_IMAGE")
+          if [[ "$ALCANCE" == 'diagnostico-lumina' ]]; then
+            escenario=firmware/eva2.yaml
+          else
+            escenario=herramienta-hertzbench/hertzbench/scenarios/examples/android-web-esp32.yaml
+            paquetes+=('platforms;android-35' 'build-tools;35.0.0')
+          fi
+          sdkmanager --install "${paquetes[@]}"
+          avd=$(python firmware/hertzbench_ci.py avd "$escenario")
           perfiles=$(python firmware/hertzbench_ci.py perfiles "$PRIMER_DISPOSITIVO" "$SEGUNDO_DISPOSITIVO")
           read -r perfil_primero perfil_segundo <<< "$perfiles"
           echo "Perfiles disponibles seleccionados: $perfil_primero y $perfil_segundo"
           python firmware/hertzbench_ci.py crear-avd "$ANDROID_IMAGE" "$avd" "$perfil_primero"
-          echo "AVD_OFICIAL=$avd" >> "$GITHUB_ENV"
+          segundo_avd=$perfil_segundo
+          if [[ "$segundo_avd" == "$avd" ]]; then segundo_avd="${perfil_segundo}_segundo"; fi
+          echo "AVD_PRIMERO=$avd" >> "$GITHUB_ENV"
+          echo "AVD_SEGUNDO=$segundo_avd" >> "$GITHUB_ENV"
           echo "PERFIL_SEGUNDO=$perfil_segundo" >> "$GITHUB_ENV"
           emulator -list-avds | grep -xF "$avd"
           emulator -version
           emulator -accel-check
 
       - name: Compilar el APK del ejemplo oficial
-        if: inputs.alcance != 'diagnostico-esp32'
+        if: inputs.alcance == 'ejemplo-oficial' || inputs.alcance == 'ejemplo-y-lumina'
         working-directory: herramienta-hertzbench/hertzbench/examples/android/iot-app
         run: gradle --no-daemon assembleDebug
 
-      - name: Preparar snapshot del AVD oficial
+      - name: Preparar snapshot del primer AVD
         if: inputs.alcance != 'diagnostico-esp32' && inputs.preparar_snapshot
         working-directory: herramienta-hertzbench/hertzbench
         run: |
-          evidence="$RUNNER_TEMP/eva2-evidencia/oficial"
+          carpeta=oficial
+          if [[ "$ALCANCE" == 'diagnostico-lumina' ]]; then carpeta=$AVD_PRIMERO; fi
+          evidence="$RUNNER_TEMP/eva2-evidencia/$carpeta"
           mkdir -p "$evidence"
-          deno task hertzbench android prepare "$AVD_OFICIAL" 2>&1 | tee "$evidence/preparacion.log"
+          deno task hertzbench android prepare "$AVD_PRIMERO" 2>&1 | tee "$evidence/preparacion.log"
 
       - name: Ejecutar el ejemplo oficial Android + ESP32
-        if: inputs.alcance != 'diagnostico-esp32'
+        if: inputs.alcance == 'ejemplo-oficial' || inputs.alcance == 'ejemplo-y-lumina'
         working-directory: herramienta-hertzbench/hertzbench
-        env:
-          USAR_SNAPSHOT: ${{ inputs.preparar_snapshot }}
         run: |
           evidence="$RUNNER_TEMP/eva2-evidencia/oficial"
           mkdir -p "$evidence"
@@ -205,32 +230,30 @@ jobs:
           grep -qFx 'RESULT: PASS' "$evidence/resultado.txt"
 
       - name: Preparar el firmware de Lumina y el segundo AVD
-        if: inputs.alcance == 'ejemplo-y-lumina'
+        if: inputs.alcance == 'ejemplo-y-lumina' || inputs.alcance == 'diagnostico-lumina'
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           arduino-cli lib install 'ESP32Servo@1.1.2'
-          # Reutiliza el primer AVD; el segundo tiene un perfil distinto y comparte la imagen del SDK.
-          python firmware/hertzbench_ci.py crear-avd "$ANDROID_IMAGE" "$PERFIL_SEGUNDO" "$PERFIL_SEGUNDO"
+          python firmware/hertzbench_ci.py crear-avd "$ANDROID_IMAGE" "$AVD_SEGUNDO" "$PERFIL_SEGUNDO"
 
       - name: Preparar snapshot del segundo AVD
-        if: inputs.alcance == 'ejemplo-y-lumina' && inputs.preparar_snapshot
+        if: (inputs.alcance == 'ejemplo-y-lumina' || inputs.alcance == 'diagnostico-lumina') && inputs.preparar_snapshot
         working-directory: herramienta-hertzbench/hertzbench
         run: |
-          evidence="$RUNNER_TEMP/eva2-evidencia/$PERFIL_SEGUNDO"
+          evidence="$RUNNER_TEMP/eva2-evidencia/$AVD_SEGUNDO"
           mkdir -p "$evidence"
-          deno task hertzbench android prepare "$PERFIL_SEGUNDO" 2>&1 | tee "$evidence/preparacion.log"
+          deno task hertzbench android prepare "$AVD_SEGUNDO" 2>&1 | tee "$evidence/preparacion.log"
 
       - name: Ejecutar Lumina en dos AVD, uno a la vez
-        if: inputs.alcance == 'ejemplo-y-lumina'
+        if: inputs.alcance == 'ejemplo-y-lumina' || inputs.alcance == 'diagnostico-lumina'
         env:
           URL_NODO: ${{ inputs.url_nodo }}
           ADC_DEMO: ${{ inputs.adc_demo }}
-          USAR_SNAPSHOT: ${{ inputs.preparar_snapshot }}
         run: |
           estado=0
           modo=()
           if [[ "$USAR_SNAPSHOT" == 'true' ]]; then modo+=(--snapshot); fi
-          for avd in "$AVD_OFICIAL" "$PERFIL_SEGUNDO"; do
+          for avd in "$AVD_PRIMERO" "$AVD_SEGUNDO"; do
             python firmware/hertzbench_ci.py lumina \
               --avd "$avd" --url "$URL_NODO" --adc "$ADC_DEMO" \
               "${modo[@]}" \
@@ -245,6 +268,7 @@ jobs:
         with:
           name: evidencia-eva2-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
+            ${{ runner.temp }}/eva2-evidencia/version.txt
             ${{ runner.temp }}/eva2-evidencia/*/resultado.txt
             ${{ runner.temp }}/eva2-evidencia/*/preparacion.log
             ${{ runner.temp }}/eva2-evidencia/*/kvm.log
