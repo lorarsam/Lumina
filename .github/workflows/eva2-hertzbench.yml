@@ -45,7 +45,10 @@ jobs:
         if: inputs.alcance != 'diagnostico-esp32'
         run: |
           test -c /dev/kvm
-          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          printf 'KERNEL=="kvm", OWNER="%s", MODE="0660"\n' "$(id -un)" | sudo tee /etc/udev/rules.d/99-eva2-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=/dev/kvm
+          sudo udevadm settle
           test -r /dev/kvm && test -w /dev/kvm
 
       - uses: actions/checkout@v4
@@ -139,6 +142,7 @@ jobs:
           echo "PERFIL_SEGUNDO=$perfil_segundo" >> "$GITHUB_ENV"
           emulator -list-avds | grep -xF "$avd"
           emulator -version
+          emulator -accel-check
 
       - name: Compilar el APK del ejemplo oficial
         if: inputs.alcance != 'diagnostico-esp32'
@@ -161,6 +165,7 @@ jobs:
         run: |
           evidence="$RUNNER_TEMP/eva2-evidencia/oficial"
           mkdir -p "$evidence"
+          "$ANDROID_HOME/emulator/emulator" -accel-check 2>&1 | tee "$evidence/kvm.log"
           escenario=scenarios/examples/android-web-esp32.yaml
           if [[ "$USAR_SNAPSHOT" == 'true' ]]; then
             copia=$(mktemp "$RUNNER_TEMP/ejemplo-snapshot-XXXXXX.yaml")
@@ -215,6 +220,7 @@ jobs:
           path: |
             ${{ runner.temp }}/eva2-evidencia/*/resultado.txt
             ${{ runner.temp }}/eva2-evidencia/*/preparacion.log
+            ${{ runner.temp }}/eva2-evidencia/*/kvm.log
             ${{ runner.temp }}/eva2-evidencia/*/serial-*.log
             ${{ runner.temp }}/eva2-evidencia/*/worker-*.stderr.log
             ${{ runner.temp }}/eva2-evidencia/*/*-emulator.log
