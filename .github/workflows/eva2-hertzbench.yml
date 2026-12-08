@@ -77,8 +77,11 @@ jobs:
         if: inputs.alcance == 'ejemplo-y-lumina'
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          evidence="$RUNNER_TEMP/eva2-evidencia/compilacion"
+          mkdir -p "$evidence"
           sdkmanager --install "$LUMINA_COMPILE_SDK_PACKAGE"
-          ./gradlew --no-daemon --no-configuration-cache -Porg.gradle.java.installations.auto-download=false :app:assembleDebug
+          ./gradlew --no-daemon --no-configuration-cache --info --stacktrace \
+            -Porg.gradle.java.installations.auto-download=false :app:assembleDebug 2>&1 | tee "$evidence/gradle.log"
 
       - name: Descargar el código de Hertzbench
         uses: actions/checkout@v4
@@ -245,6 +248,7 @@ jobs:
             ${{ runner.temp }}/eva2-evidencia/*/resultado.txt
             ${{ runner.temp }}/eva2-evidencia/*/preparacion.log
             ${{ runner.temp }}/eva2-evidencia/*/kvm.log
+            ${{ runner.temp }}/eva2-evidencia/*/gradle.log
             ${{ runner.temp }}/eva2-evidencia/*/serial-*.log
             ${{ runner.temp }}/eva2-evidencia/*/worker-*.stderr.log
             ${{ runner.temp }}/eva2-evidencia/*/*-emulator.log
