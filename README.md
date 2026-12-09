@@ -50,7 +50,7 @@ En Windows usa la ruta de `hertzbench-windows-x64.exe`. Si el SDK no está en la
 adb -s <serial-avd> shell pm grant cl.inacap.lumina android.permission.ACCESS_LOCAL_NETWORK
 ```
 
-El preparador no sobrescribe una cabecera o un escenario local existente. Genera una clave de prueba efímera en la cabecera y en los YAML locales. No publiques esos archivos, la imagen compilada con la clave ni capturas de tráfico sin revisar. `--adc` es opcional: el perfil simulado indica «Simulado» en la app; sin ese argumento se usa `analogRead(34)`. El escenario activa su rutina de pruebas solo en Debug mediante `hzb_test`; usa una cuenta temporal creada y validada por el login local, con una base Room aislada. La comprobación de persistencia en disco se hace en la prueba instrumentada por separado.
+El preparador no sobrescribe una cabecera o un escenario local existente. Genera una clave de prueba efímera en la cabecera y en los YAML locales. No publiques esos archivos, la imagen compilada con la clave ni capturas de tráfico sin revisar. `--adc` es opcional: el perfil simulado indica «Simulado» en la app; sin ese argumento se usa `analogRead(34)`. El escenario de radio arranca con una sesión de prueba efímera y una base Room en memoria, disponibles solo en Debug mediante `hzb_test`. El login real con PBKDF2 y la persistencia en disco se verifican por separado en `AccesoYRoomTest`.
 
 | Verificación | Resultado esperado | Dónde |
 |---|---|---|

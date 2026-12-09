@@ -62,23 +62,15 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
         testRequest = request
         viewModelScope.launch {
             if (request != null) {
-                var marca = SystemClock.elapsedRealtime()
-                fun medir(etapa: String) {
-                    val ahora = SystemClock.elapsedRealtime()
-                    Log.i("HZB", "inicio EVA2 $etapa: ${ahora - marca} ms")
-                    marca = ahora
-                }
-                Log.i("HZB", "inicio EVA2 preparando cuenta temporal")
+                val marca = SystemClock.elapsedRealtime()
+                Log.i("HZB", "inicio EVA2 preparando sesión de prueba")
                 db.close()
                 db = Room.inMemoryDatabaseBuilder(getApplication(), LuminaDb::class.java).build()
-                db.dao().cuenta() // Abre Room antes de medir el alta y la validación.
-                medir("Room listo")
-                val credentials = java.util.UUID.randomUUID().toString()
-                val auth = AccesoLocal(db.dao())
-                auth.iniciar(credentials, credentials, crear = true)
-                medir("alta")
-                val usuario = checkNotNull(auth.iniciar(credentials, credentials, crear = false))
-                medir("credenciales validadas")
+                db.dao().cuenta()
+                // El escenario de radio comienza con una sesión de prueba, solo en Debug.
+                // AccesoYRoomTest verifica el registro y el login con PBKDF2 por separado.
+                val usuario = java.util.UUID.randomUUID().toString()
+                Log.i("HZB", "inicio EVA2 Room y sesión de prueba listos: ${SystemClock.elapsedRealtime() - marca} ms")
                 val base = Protocolo.base(request.url)
                 link = EnlaceHttp(getApplication(), base, request.clave)
                 _ui.value = LuminaUi(iniciando = false, usuario = usuario, url = base, claveLista = true)
@@ -197,7 +189,7 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
                     Log.i("HZB", "lectura guardada")
                     if (testRequest != null) Log.i("HZB", "inicio EVA2 primera lectura: ${SystemClock.elapsedRealtime() - inicio} ms; intentos=$intentos")
                 }
-                if (cortes) {
+                if (cortes && contador > 1) {
                     Log.i("HZB", "enlace recuperado")
                     alerta("Conexión", "Conexión con el Nodo A recuperada")
                 }
