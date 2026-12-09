@@ -1,6 +1,7 @@
 package cl.inacap.lumina
 
 import android.app.Application
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -61,12 +62,23 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
         testRequest = request
         viewModelScope.launch {
             if (request != null) {
+                var marca = SystemClock.elapsedRealtime()
+                fun medir(etapa: String) {
+                    val ahora = SystemClock.elapsedRealtime()
+                    Log.i("HZB", "inicio EVA2 $etapa: ${ahora - marca} ms")
+                    marca = ahora
+                }
+                Log.i("HZB", "inicio EVA2 preparando cuenta temporal")
                 db.close()
                 db = Room.inMemoryDatabaseBuilder(getApplication(), LuminaDb::class.java).build()
+                db.dao().cuenta() // Abre Room antes de medir el alta y la validación.
+                medir("Room listo")
                 val credentials = java.util.UUID.randomUUID().toString()
                 val auth = AccesoLocal(db.dao())
                 auth.iniciar(credentials, credentials, crear = true)
+                medir("alta")
                 val usuario = checkNotNull(auth.iniciar(credentials, credentials, crear = false))
+                medir("credenciales validadas")
                 val base = Protocolo.base(request.url)
                 link = EnlaceHttp(getApplication(), base, request.clave)
                 _ui.value = LuminaUi(iniciando = false, usuario = usuario, url = base, claveLista = true)
@@ -168,8 +180,11 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
         var periodo = 2000L
         var cortes = false
         var contador = 0
+        val inicio = SystemClock.elapsedRealtime()
+        var intentos = 0
         while (currentCoroutineContext().isActive && version == generation) {
             try {
+                intentos++
                 val revisionAntesDeLeer = revisionManual
                 val lectura = current.leer()
                 val previa = ui.value.lectura
@@ -178,7 +193,10 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
                     bajo = lectura.bajo, modo = lectura.modo, porcentaje = lectura.porcentaje, angulo = lectura.angulo,
                     simulada = lectura.simulada))
                 if (contador++ % 100 == 0) db.dao().recortarLecturas()
-                if (contador == 1) Log.i("HZB", "lectura guardada")
+                if (contador == 1) {
+                    Log.i("HZB", "lectura guardada")
+                    if (testRequest != null) Log.i("HZB", "inicio EVA2 primera lectura: ${SystemClock.elapsedRealtime() - inicio} ms; intentos=$intentos")
+                }
                 if (cortes) {
                     Log.i("HZB", "enlace recuperado")
                     alerta("Conexión", "Conexión con el Nodo A recuperada")
@@ -201,6 +219,9 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
                         if (e is LecturaInvalida) "Se descartó una lectura inválida" else "No hay respuesta del Nodo A")
                     Log.i("HZB", "reconectando")
                 } else periodo = (periodo * 2).coerceAtMost(30_000)
+                if (testRequest != null && contador == 0) {
+                    Log.i("HZB", "inicio EVA2 intento $intentos: ${e.javaClass.simpleName}; espera=$periodo ms")
+                }
                 cortes = true
             } catch (_: SecurityException) {
                 sesionManual = false

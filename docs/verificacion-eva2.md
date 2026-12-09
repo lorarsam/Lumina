@@ -33,6 +33,7 @@
 | [#13](https://github.com/lorarsam/Lumina/actions/runs/47956527450) | Actions leyó la versión de Java desde Gradle, instaló Temurin 25 y superó la configuración sin Foojay. El siguiente fallo fue resolver el plugin de Kotlin Compose (`2.2.10`). | Se verificó que la misma versión del plugin está publicada en Maven Central. Guardar un log detallado de resolución para identificar el error del runner. |
 | [#14](https://github.com/lorarsam/Lumina/actions/runs/47956876239) | El APK de Lumina compiló en Ubuntu (`BUILD SUCCESSFUL`). El ejemplo oficial restauró el snapshot y el ESP32 abrió el servidor HTTP, pero Android dejó de detectar Wi‑Fi y no recibió HTTP 200. `RESULT: FAIL` (1/5). | El fallo de compilación no se reprodujo. Se omitieron las pruebas de Lumina porque falló el ejemplo. Comparar con un arranque en frío usando las mismas aserciones. |
 | [#15](https://github.com/lorarsam/Lumina/actions/runs/47958740009) | Lumina volvió a compilar en Ubuntu. En el ejemplo oficial con arranque en frío, no se observó el anuncio del servidor HTTP del ESP32 ni una respuesta HTTP 200 en Android. `RESULT: FAIL`. | La compilación de Lumina está verificada en CI. El fallo de integración del ejemplo también apareció sin snapshot y el flujo omitió las dos corridas de Lumina. |
+| [#16](https://github.com/lorarsam/Lumina/actions/runs/47962349242) | `diagnostico-lumina` ejecutó el escenario propio en dos AVD con snapshot. Ambos registraron lecturas y confirmaciones HTTP, pero fuera de varios plazos del escenario: `Pixel8` pasó 6/10 aserciones y `pixel_xl` pasó 1/10. | `RESULT: FAIL` en ambos. Revisar qué demoró la primera lectura. Mantener las mismas aserciones para comparar la siguiente prueba. |
 
 En #7, el emulador Android fue **37.3.10.0** y completó el arranque en unos 66,6 s. Los tiempos negativos de inicio en `serial-web.log` están referidos al inicio de la fase medida, no al reloj de pared. Revisar `resultado.txt`, `serial-web.log`, `serial-phone.log`, `worker-web.stderr.log` y `phone-emulator.log` en el [artefacto de #7](https://github.com/lorarsam/Lumina/actions/runs/47915581321/artifacts/16103334042). El fallo del ejemplo no identifica por sí solo un defecto de Hertzbench: también puede deberse al runtime o al entorno del runner.
 
@@ -51,6 +52,17 @@ Tras quitar la declaración de Foojay, la copia local en Windows compiló el APK
 El [artefacto de #15](https://github.com/lorarsam/Lumina/actions/runs/47958740009/artifacts/16122739194) documenta el contraste con arranque en frío. Las corridas #12, #14 y #15 son evidencia para reportar un problema intermitente del ejemplo oficial en este entorno. Los síntomas difieren entre corridas y no permiten atribuirlos a una única causa.
 
 **Reporte a los mantenedores:** [Hertzbench #127](https://github.com/Rixmerz/hertzbench/issues/127) registra el entorno, los pasos de reproducción y las corridas con y sin snapshot. El reporte documenta la incidencia según la opción A de la guía EVA2 (pág. 8). Los dos `RESULT: PASS` del escenario propio de Lumina siguen pendientes.
+
+### Primer diagnóstico directo de Lumina
+
+La corrida #16 probó [el commit `b7db79a` de `main`](https://github.com/lorarsam/Lumina/commit/b7db79acefb9d88a55b518a69bd1eac653eea608), anterior a la publicación del rediseño local. Los perfiles de hardware elegidos fueron `pixel_7` y `pixel_xl`; el primer AVD conserva el nombre `Pixel8` del escenario. Ambos usaron la imagen Android API 36 con arranque desde snapshot. En el [artefacto de #16](https://github.com/lorarsam/Lumina/actions/runs/47962349242/artifacts/16124158366), `version.txt` identifica el commit y la modalidad, y cada AVD tiene su propio `resultado.txt` y registros seriales.
+
+| AVD | Primera `lectura guardada` (límite: 55 s) | Confirmación de umbral (límite: 65 s) | Otras observaciones |
+|---|---:|---:|---|
+| `Pixel8` | 74,583 s | 75,234 s | Se observó la pérdida del enlace y la recuperación a los 105,382 s, dentro del plazo. |
+| `pixel_xl` | 113,903 s | 114,618 s | La primera lectura llegó después del movimiento de restauración del enlace a los 98 s. No se registró la secuencia de pérdida y recuperación requerida. |
+
+Los dos registros muestran que Android y el ESP32 sí intercambiaron datos. Los tiempos explican las aserciones incumplidas, pero no identifican por qué demoró el enlace inicial. El siguiente diagnóstico debe correlacionar la primera lectura con el arranque de la app y los reintentos de conexión, sin ampliar los plazos para convertir estos resultados en aprobaciones.
 
 ## Material para el informe de factibilidad
 
