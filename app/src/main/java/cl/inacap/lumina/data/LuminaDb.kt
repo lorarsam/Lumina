@@ -8,6 +8,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "cuenta")
@@ -24,7 +26,17 @@ data class LecturaGuardada(
 data class Alerta(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val timestamp: Long, val tipo: String, val texto: String,
+    val nodo: String? = null, val anterior: Int? = null, val apertura: Int? = null,
 )
+
+internal object TipoEvento {
+    const val CONEXION = "Conexión"
+    const val RECUPERACION = "ConexionRestablecida"
+    const val SEGURIDAD = "Seguridad"
+    const val CALIBRACION = "Calibración"
+    const val AUTOMATICO = "Automatización"
+    const val MANUAL = "Manual"
+}
 
 @Entity(tableName = "calibracion_pendiente")
 data class CalibracionPendiente(
@@ -47,5 +59,17 @@ interface LuminaDao {
     @Query("DELETE FROM calibracion_pendiente") suspend fun limpiarPendiente()
 }
 
-@Database(entities = [Cuenta::class, LecturaGuardada::class, Alerta::class, CalibracionPendiente::class], version = 1)
-abstract class LuminaDb : RoomDatabase() { abstract fun dao(): LuminaDao }
+@Database(entities = [Cuenta::class, LecturaGuardada::class, Alerta::class, CalibracionPendiente::class], version = 2)
+abstract class LuminaDb : RoomDatabase() {
+    abstract fun dao(): LuminaDao
+
+    companion object {
+        internal val MIGRACION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alerta ADD COLUMN nodo TEXT")
+                db.execSQL("ALTER TABLE alerta ADD COLUMN anterior INTEGER")
+                db.execSQL("ALTER TABLE alerta ADD COLUMN apertura INTEGER")
+            }
+        }
+    }
+}

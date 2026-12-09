@@ -24,11 +24,14 @@ data class Respuesta(val codigo: Int, val cuerpo: String) {
 }
 
 object Protocolo {
+    const val LONGITUD_CLAVE_HEX = 64
+    private val formatoClave = Regex("[0-9a-fA-F]{$LONGITUD_CLAVE_HEX}")
+    fun formatoClaveValido(hex: String) = formatoClave.matches(hex)
     fun checksum(datos: String): Int = datos.encodeToByteArray().sumOf { it.toInt() and 0xff } and 0xff
 
     fun claveHex(hex: String): ByteArray {
-        require(hex.matches(Regex("[0-9a-fA-F]{64}"))) { "La clave debe tener 64 caracteres hexadecimales" }
-        return ByteArray(32) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+        require(formatoClaveValido(hex)) { "La clave debe tener $LONGITUD_CLAVE_HEX caracteres hexadecimales" }
+        return ByteArray(LONGITUD_CLAVE_HEX / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
     }
 
     fun firma(clave: ByteArray, accion: String, n: Long): String {

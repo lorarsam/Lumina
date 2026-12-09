@@ -17,9 +17,14 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 
 class AccesoLocal(private val dao: LuminaDao) {
+    companion object {
+        const val LIMITE_USUARIO = 100
+        val RANGO_CLAVE = 8..256
+    }
+
     suspend fun iniciar(usuario: String, password: String, crear: Boolean): String? = withContext(Dispatchers.Default) {
         val canonical = usuario.trim()
-        if (canonical.length !in 1..100 || password.length !in 8..256) return@withContext null
+        if (canonical.length !in 1..LIMITE_USUARIO || password.length !in RANGO_CLAVE) return@withContext null
         val existente = dao.cuenta()
         if (crear && existente == null) {
             val salt = ByteArray(16).apply { SecureRandom().nextBytes(this) }
@@ -40,9 +45,20 @@ class AccesoLocal(private val dao: LuminaDao) {
 class ConfigLocal(context: Context) {
     private val prefs = context.getSharedPreferences("lumina_local", Context.MODE_PRIVATE)
     val url: String get() = prefs.getString("nodo_url", "").orEmpty()
+    val nombreCuenta: String get() = prefs.getString("nombre_cuenta", "").orEmpty()
+    val nombrePersiana: String get() = prefs.getString("nombre_persiana", "").orEmpty()
+    val ubicacionPersiana: String get() = prefs.getString("ubicacion_persiana", "").orEmpty()
+    val bienvenidaPendiente: Boolean get() = !prefs.getBoolean("bienvenida_vista", false)
+
+    fun editarCuenta(nombre: String) { prefs.edit().putString("nombre_cuenta", nombre).apply() }
+    fun personalizarPersiana(nombre: String, ubicacion: String) {
+        prefs.edit().putString("nombre_persiana", nombre).putString("ubicacion_persiana", ubicacion).apply()
+    }
+    fun completarBienvenida() { prefs.edit().putBoolean("bienvenida_vista", true).apply() }
 
     fun guardar(url: String, hex: String?) {
         val edit = prefs.edit().putString("nodo_url", url)
+        if (url != this.url) edit.remove("nombre_persiana").remove("ubicacion_persiana")
         if (hex != null) edit.putString("nodo_key", cifrar(hex))
         else if (url != this.url) edit.remove("nodo_key")
         check(edit.commit()) { "No se pudo guardar la configuración" }

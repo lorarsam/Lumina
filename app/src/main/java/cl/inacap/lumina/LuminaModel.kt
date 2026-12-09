@@ -27,12 +27,18 @@ data class LuminaUi(
     val mensaje: String? = null,
     val ocupado: Boolean = false,
     val pendiente: Boolean = false,
+    val nombreCuenta: String = "",
+    val nombrePersiana: String = "",
+    val ubicacionPersiana: String = "",
+    val bienvenidaPendiente: Boolean = false,
+    val revisionConexion: Int = 0,
 ) {
     val controla: Boolean get() = conexion == Conexion.EN_LINEA && claveLista && (lectura?.siguiente ?: 0) > 0
 }
 
 class LuminaModel(app: Application) : AndroidViewModel(app) {
-    private var db = Room.databaseBuilder(app, LuminaDb::class.java, "lumina.db").build()
+    private var db = Room.databaseBuilder(app, LuminaDb::class.java, "lumina.db")
+        .addMigrations(LuminaDb.MIGRACION_1_2).build()
     private val config = ConfigLocal(app)
     private val _ui = MutableStateFlow(LuminaUi())
     val ui = _ui.asStateFlow()
@@ -81,7 +87,9 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
                 }
                 link = config.url.takeIf { it.isNotBlank() }?.let { EnlaceHttp(getApplication(), it, saved) }
                 _ui.value = LuminaUi(iniciando = false, usuario = cuenta?.usuario?.takeIf { remembered },
-                    nuevaCuenta = cuenta == null, url = config.url, claveLista = saved != null)
+                    nuevaCuenta = cuenta == null, url = config.url, claveLista = saved != null,
+                    nombreCuenta = config.nombreCuenta, nombrePersiana = config.nombrePersiana,
+                    ubicacionPersiana = config.ubicacionPersiana, bienvenidaPendiente = config.bienvenidaPendiente)
             }
             stores = launch {
                 launch { db.dao().historial().collect { _historial.value = it } }
@@ -91,13 +99,15 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun acceso(usuario: String, password: String, recordar: Boolean) = operar {
-        val actor = AccesoLocal(db.dao()).iniciar(usuario, password, ui.value.nuevaCuenta)
+    fun acceso(usuario: String, password: String, recordar: Boolean, nombre: String?) = operar {
+        val creando = nombre != null && ui.value.nuevaCuenta
+        val actor = AccesoLocal(db.dao()).iniciar(usuario, password, creando)
         if (actor == null) mensaje(if (ui.value.nuevaCuenta)
-            "Ingresa un usuario y una contraseña de al menos 8 caracteres" else "Usuario o contraseña incorrectos")
+            texto(R.string.model_error_values) else texto(R.string.auth_wrong_credentials))
         else {
+            if (creando) config.editarCuenta(nombre.trim())
             withContext(Dispatchers.IO) { config.recordar(recordar) }
-            _ui.update { it.copy(usuario = actor, nuevaCuenta = false, mensaje = null) }
+            _ui.update { it.copy(usuario = actor, nuevaCuenta = false, mensaje = null, nombreCuenta = config.nombreCuenta) }
             activar()
         }
     }
@@ -121,9 +131,33 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
         }
         detener()
         link = EnlaceHttp(getApplication(), base, key)
-        _ui.update { it.copy(url = base, claveLista = key != null, lectura = null, recibida = null, pendiente = false) }
+        _ui.update { it.copy(url = base, claveLista = key != null, lectura = null, recibida = null, pendiente = false,
+            nombrePersiana = config.nombrePersiana, ubicacionPersiana = config.ubicacionPersiana,
+            revisionConexion = it.revisionConexion + 1) }
         activar()
     }
+
+    fun completarBienvenida() {
+        config.completarBienvenida()
+        _ui.update { it.copy(bienvenidaPendiente = false) }
+    }
+
+    fun editarCuenta(nombre: String) {
+        if (ui.value.usuario == null || nombre.isBlank()) return
+        val limpio = nombre.trim().take(AccesoLocal.LIMITE_USUARIO)
+        config.editarCuenta(limpio)
+        _ui.update { it.copy(nombreCuenta = limpio) }
+    }
+
+    fun personalizar(nombre: String, ubicacion: String) {
+        if (ui.value.url.isBlank() || nombre.isBlank()) return
+        val alias = nombre.trim().take(AccesoLocal.LIMITE_USUARIO)
+        val lugar = ubicacion.trim().take(AccesoLocal.LIMITE_USUARIO)
+        config.personalizarPersiana(alias, lugar)
+        _ui.update { it.copy(nombrePersiana = alias, ubicacionPersiana = lugar) }
+    }
+
+    fun limpiarMensaje() { _ui.update { it.copy(mensaje = null) } }
 
     fun disponibilidad(enPrimerPlano: Boolean, permiso: Boolean) {
         if (foreground == enPrimerPlano && allowed == permiso) return
@@ -191,12 +225,13 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (cortes && contador > 1) {
                     Log.i("HZB", "enlace recuperado")
-                    alerta("Conexión", "Conexión con el Nodo A recuperada")
+                    alerta(TipoEvento.RECUPERACION, texto(R.string.history_reconnected), current.base)
                 }
-                if (previa?.modo != null && lectura.modo != previa.modo)
-                    alerta("Automatización", "Modo observado: ${lectura.modo}")
-                else if (lectura.modo == "AUTO" && previa != null && lectura.porcentaje != previa.porcentaje)
-                    alerta("Automatización", "Apertura ordenada en automático: ${lectura.porcentaje} %")
+                if (lectura.modo == "AUTO" && previa != null && lectura.porcentaje != previa.porcentaje)
+                    alerta(TipoEvento.AUTOMATICO, texto(R.string.history_automatic_opening, porcentaje(lectura.porcentaje)),
+                        current.base, previa.porcentaje, lectura.porcentaje)
+                else if (previa != null && lectura.modo != previa.modo && lectura.modo == "AUTO")
+                    alerta(TipoEvento.AUTOMATICO, texto(R.string.history_mode_observed, texto(R.string.history_automatic)), current.base)
                 if (lectura.modo == "AUTO" && revisionAntesDeLeer == revisionManual) sesionManual = false
                 _ui.update { it.copy(lectura = lectura, recibida = timestamp - lectura.edadMs, conexion = Conexion.EN_LINEA) }
                 periodo = 2000L
@@ -207,8 +242,8 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
                 sesionManual = false
                 _ui.update { it.copy(conexion = Conexion.RECONECTANDO) }
                 if (!cortes) {
-                    alerta(if (e is LecturaInvalida) "Seguridad" else "Conexión",
-                        if (e is LecturaInvalida) "Se descartó una lectura inválida" else "No hay respuesta del Nodo A")
+                    alerta(if (e is LecturaInvalida) TipoEvento.SEGURIDAD else TipoEvento.CONEXION,
+                        texto(if (e is LecturaInvalida) R.string.history_bad_reading else R.string.panel_disconnected), current.base)
                     Log.i("HZB", "reconectando")
                 } else periodo = (periodo * 2).coerceAtMost(30_000)
                 if (testRequest != null && contador == 0) {
@@ -224,7 +259,11 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun ordenar(accion: String) = operar {
+    fun ordenar(accion: String) = enviarOrden(accion, renovarManual = true)
+
+    fun probarMovimiento(accion: String) = enviarOrden(accion, renovarManual = false)
+
+    private fun enviarOrden(accion: String, renovarManual: Boolean) = operar {
         val current = link ?: error("Configura la conexión con el Nodo A")
         check(ui.value.controla && foreground && allowed) { "El Nodo A no está listo para recibir comandos" }
         val generation = version
@@ -235,14 +274,21 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
                 val respuesta = mandar(current, accion, lectura)
                 if (respuesta.confirma(accion)) {
                     revisionManual++
-                    sesionManual = generation == version && (accion.startsWith("POS:") || accion == "ACT:ON" || accion == "ACT:OFF")
-                    mensaje("Orden aceptada por el Nodo A")
+                    val destino = when (accion) {
+                        "ACT:ON" -> 100
+                        "ACT:OFF" -> 0
+                        else -> accion.removePrefix("POS:").toIntOrNull().takeIf { accion.startsWith("POS:") }
+                    }
+                    sesionManual = renovarManual && generation == version && destino != null
+                    mensaje(texto(R.string.history_order_accepted))
+                    if (destino != null) alerta(TipoEvento.MANUAL,
+                        texto(R.string.history_opening_changed, porcentaje(destino)), current.base, lectura.porcentaje, destino)
                 } else reportarRechazo(respuesta.codigo)
             }
         } catch (e: IOException) {
             sesionManual = false
-            mensaje("No se confirmó la orden. Revisa el estado antes de volver a enviarla.")
-            alerta("Conexión", "Orden de movimiento sin confirmación")
+            mensaje(texto(R.string.model_order_unconfirmed))
+            alerta(TipoEvento.CONEXION, texto(R.string.history_motion_unconfirmed), current.base)
         }
     }
 
@@ -257,7 +303,7 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
                 anteriorAlto = previa.alto, anteriorBajo = previa.bajo, vence = System.currentTimeMillis() + 10 * 60_000L)
             db.dao().encolar(cambio)
             _ui.update { it.copy(pendiente = true) }
-            mensaje("Ajuste pendiente de confirmación")
+            mensaje(texto(R.string.model_calibration_pending))
         }
     }
 
@@ -267,10 +313,10 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
         val estado = current.leer()
         val result = when {
             pendiente.nodo != current.base || pendiente.vence < System.currentTimeMillis() ->
-                "Se descartó el ajuste pendiente: venció o cambió el nodo"
-            pendiente.alto == estado.alto && pendiente.bajo == estado.bajo -> "Umbrales confirmados"
+                R.string.history_threshold_expired
+            pendiente.alto == estado.alto && pendiente.bajo == estado.bajo -> R.string.history_threshold_confirmed
             pendiente.anteriorAlto != estado.alto || pendiente.anteriorBajo != estado.bajo ->
-                "El nodo tiene otros umbrales. Revisa los valores y vuelve a guardar."
+                R.string.history_threshold_conflict
             else -> {
                 val accion = "UMBRAL:${pendiente.alto},${pendiente.bajo}"
                 val respuesta = mandar(current, accion, estado)
@@ -278,17 +324,22 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
                     if (respuesta.codigo >= 500) throw IOException("Orden no confirmada")
                     reportarRechazo(respuesta.codigo)
                     null
-                } else "Umbrales guardados en el Nodo A"
+                } else R.string.history_threshold_saved
             }
         }
         db.dao().limpiarPendiente()
         _ui.update { it.copy(pendiente = false) }
-        if (result != null) { mensaje(result); alerta("Calibración", result) }
+        if (result != null) {
+            val detalle = texto(result)
+            mensaje(detalle)
+            alerta(TipoEvento.CALIBRACION, detalle, pendiente.nodo)
+        }
     }
 
     private suspend fun reportarRechazo(code: Int) {
-        mensaje("Orden rechazada (HTTP $code)")
-        alerta(if (code == 401 || code == 409) "Seguridad" else "Conexión", "Orden rechazada (HTTP $code)")
+        val detalle = texto(R.string.history_rejected, code)
+        mensaje(detalle)
+        alerta(if (code == 401 || code == 409) TipoEvento.SEGURIDAD else TipoEvento.CONEXION, detalle)
     }
 
     private suspend fun mandar(current: EnlaceHttp, accion: String, lectura: Lectura? = null): Respuesta {
@@ -313,9 +364,14 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
 
     fun limpiarAlertas() { viewModelScope.launch { db.dao().limpiarAlertas() } }
 
-    private suspend fun alerta(tipo: String, texto: String) {
-        db.dao().guardar(Alerta(timestamp = System.currentTimeMillis(), tipo = tipo, texto = texto))
+    private suspend fun alerta(tipo: String, texto: String, nodo: String = ui.value.url,
+                               anterior: Int? = null, apertura: Int? = null) {
+        db.dao().guardar(Alerta(timestamp = System.currentTimeMillis(), tipo = tipo, texto = texto,
+            nodo = nodo.takeIf(String::isNotBlank), anterior = anterior, apertura = apertura))
     }
+
+    private fun texto(id: Int, vararg args: Any) = getApplication<Application>().getString(id, *args)
+    private fun porcentaje(valor: Int) = texto(R.string.panel_percent, valor)
 
     private fun mensaje(texto: String) { _ui.update { it.copy(mensaje = texto) } }
 
@@ -325,9 +381,9 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
         operation = viewModelScope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
-            catch (e: IllegalArgumentException) { mensaje(e.message ?: "Revisa los valores") }
-            catch (e: IllegalStateException) { mensaje(e.message ?: "Operación no disponible") }
-            catch (_: Exception) { mensaje("No se pudo completar la operación") }
+            catch (e: IllegalArgumentException) { mensaje(e.message ?: texto(R.string.model_error_values)) }
+            catch (e: IllegalStateException) { mensaje(e.message ?: texto(R.string.model_error_unavailable)) }
+            catch (_: Exception) { mensaje(texto(R.string.model_error_generic)) }
             finally { _ui.update { it.copy(ocupado = false) } }
         }
     }

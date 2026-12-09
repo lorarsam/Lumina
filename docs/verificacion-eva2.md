@@ -8,6 +8,7 @@
 |---|---|
 | APK Debug y pruebas unitarias | Compilación correcta; 5 pruebas aprobadas. Incluye checksum, validación de lecturas y umbrales, firma, confirmaciones y validación de URL. |
 | Android 17 (`Pixel_8`) | 11 pruebas instrumentadas aprobadas. Validan registro, persistencia y migración Room, navegación, historial, asistente de vinculación y comportamiento del panel ante un estado de desconexión. No prueban la radio entre los emuladores. |
+| Rediseño en Android 16 (`Lumina_QA`) | 12 pruebas instrumentadas aprobadas, incluida la confirmación para reemplazar la URL y la clave del Nodo A. Esta prueba de interfaz usa un nodo simulado por el test y no verifica la conexión Wi‑Fi. |
 | Android 16 y Android 17 | `AccesoYRoomTest` confirmó que un login incorrecto se rechaza y que las lecturas y alertas persisten después de reabrir la base. |
 | Firmware | Compilación inicial con Arduino CLI, `esp32:esp32@2.0.17` y `ESP32Servo@1.1.2`. Las pruebas C++ locales cubrieron histéresis, posición intermedia, vencimiento manual y validación de datos. |
 | `hertzbench validate firmware/eva2.yaml` | Escenario aceptado: dos nodos, duración de 120 s y semilla 11. |

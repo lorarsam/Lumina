@@ -1,0 +1,58 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="400dp" android:height="780dp" android:viewportWidth="400" android:viewportHeight="780">
+    <path android:fillColor="#211A18" android:pathData="M0,0H400V780H0Z" />
+    <path android:pathData="M0,0H305V652H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="110" android:startY="0" android:endX="110" android:endY="640" android:type="linear">
+                <item android:offset="0" android:color="#34343D" />
+                <item android:offset="0.35" android:color="#82716C" />
+                <item android:offset="0.52" android:color="#F0A763" />
+                <item android:offset="0.62" android:color="#FFD69A" />
+                <item android:offset="0.81" android:color="#58403A" />
+                <item android:offset="1" android:color="#262022" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,223H262V527H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="91" android:centerY="375" android:gradientRadius="166"
+                android:startColor="#FFFFC37A" android:endColor="#00FF9D62" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFF2C7" android:pathData="M73,377a18,18 0,1 1,36 0a18,18 0,1 1,-36 0Z" />
+    <path android:fillColor="#624842" android:pathData="M0,442L18,425L37,428L60,404L76,409L103,389L143,406L161,399L193,429L246,409L308,419V639H0Z" />
+    <path android:fillColor="#3F3031" android:pathData="M0,466L16,464V440H35V463H52V451H65V420H72V451H88V457H111V444H131V430H148V462H178V442H190V470H211V437H227V455H260V428H303V660H0Z" />
+    <path android:fillColor="#1D1819" android:pathData="M0,0H15V654H0ZM41,0H52V632H41ZM148,0H160V590H148ZM0,101L314,158V171L0,115ZM0,434L309,392V407L0,449ZM0,605L316,509V531L0,627Z" />
+    <path android:pathData="M204,0H356L345,536L312,593L214,567L202,417L213,241Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="202" android:startY="0" android:endX="356" android:endY="0" android:type="linear">
+                <item android:offset="0" android:color="#1C1614" />
+                <item android:offset="0.18" android:color="#513727" />
+                <item android:offset="0.34" android:color="#241B19" />
+                <item android:offset="0.48" android:color="#624433" />
+                <item android:offset="0.64" android:color="#33241D" />
+                <item android:offset="0.77" android:color="#765239" />
+                <item android:offset="1" android:color="#281D19" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#140F10" android:pathData="M397,0H380L371,529L400,544Z" />
+    <path android:fillColor="#3C2B22" android:pathData="M0,681Q101,609 193,608Q294,542 400,545V780H0Z" />
+    <path android:pathData="M167,650Q224,604 279,595Q323,593 345,549Q361,534 400,533V632Q311,654 264,679Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="310" android:startY="562" android:endX="343" android:endY="654" android:startColor="#D49E70" android:endColor="#493023" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,676Q50,652 112,642Q165,629 215,637Q270,644 319,625Q361,603 400,598L400,780H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="174" android:startY="634" android:endX="213" android:endY="762" android:type="linear">
+                <item android:offset="0" android:color="#D6A478" />
+                <item android:offset="0.26" android:color="#9A6C4F" />
+                <item android:offset="0.54" android:color="#694838" />
+                <item android:offset="1" android:color="#2D211D" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#62402C" android:fillAlpha="0.7" android:pathData="M0,705Q79,647 166,664Q205,677 259,653Q217,691 155,679Q82,663 0,723ZM113,780Q166,712 246,708Q311,705 400,645Q337,709 263,732Q189,746 153,780Z" />
+</vector>
