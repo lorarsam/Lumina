@@ -33,6 +33,8 @@ Si hay un corte, el gráfico conserva sus datos y la app sondea con espera creci
 
 ## Hertzbench
 
+**Evidencia EVA2:** el escenario de Lumina obtuvo `RESULT: PASS` (10/10) en `Pixel8` y `pixel_xl` en la [corrida #18](https://github.com/lorarsam/Lumina/actions/runs/48314036984), sobre el commit `29ce5dd`. Consulta la [bitácora de verificación](docs/verificacion-eva2.md#resultado-de-integración--corrida-18) y el [flujo de GitHub Actions](docs/hertzbench-actions.md) para reproducir las pruebas.
+
 Validar el entorno con [el ejemplo oficial `android-web-esp32`](https://github.com/Rixmerz/hertzbench/blob/v0.4.2/hertzbench/scenarios/examples/android-web-esp32.yaml). Se necesitan los AVD, el SDK con `adb`/emulador, Hertzbench y `QEMU_ESP32_LIB` apuntando a la biblioteca Xtensa compatible con los ROM requeridos. Para compilar desde el directorio del sketch, la instalación de Hertzbench también necesita el backend de Velxio y su toolchain. Si se compila por separado, el escenario puede apuntar a una **imagen de flash combinada** `.bin` compatible en lugar de `./nodo_a`.
 
 Con el APK Debug ya compilado, desde la raíz (sustituye los nombres por los de `emulator -list-avds`):

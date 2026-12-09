@@ -1,6 +1,6 @@
 # Bitácora de verificación · Lumina EVA2
 
-**Estado:** las pruebas locales de Android están aprobadas. Falta obtener `RESULT: PASS` del escenario de Lumina en dos AVD. El informe distingue los resultados observados de las pruebas pendientes y de las hipótesis.
+**Estado:** las pruebas locales de Android están aprobadas. El escenario propio de Lumina obtuvo `RESULT: PASS` en dos AVD en la corrida #18. La evidencia de integración corresponde al commit `29ce5dd`; el rediseño local aún no se incluyó en esa corrida.
 
 ## Resultados locales · Windows 11
 
@@ -35,6 +35,7 @@
 | [#15](https://github.com/lorarsam/Lumina/actions/runs/47958740009) | Lumina volvió a compilar en Ubuntu. En el ejemplo oficial con arranque en frío, no se observó el anuncio del servidor HTTP del ESP32 ni una respuesta HTTP 200 en Android. `RESULT: FAIL`. | La compilación de Lumina está verificada en CI. El fallo de integración del ejemplo también apareció sin snapshot y el flujo omitió las dos corridas de Lumina. |
 | [#16](https://github.com/lorarsam/Lumina/actions/runs/47962349242) | `diagnostico-lumina` ejecutó el escenario propio en dos AVD con snapshot. Ambos registraron lecturas y confirmaciones HTTP, pero fuera de varios plazos del escenario: `Pixel8` pasó 6/10 aserciones y `pixel_xl` pasó 1/10. | `RESULT: FAIL` en ambos. Revisar qué demoró la primera lectura. Mantener las mismas aserciones para comparar la siguiente prueba. |
 | [#17](https://github.com/lorarsam/Lumina/actions/runs/48311018812) | Con mediciones de arranque: `Pixel8` no superó la verificación de ruta por `wlan0` de Hertzbench. En `pixel_xl`, abrir Room tardó 1,648 s, el alta temporal 43,516 s y validar la contraseña 50,866 s. La primera lectura llegó al segundo 98,307 de la simulación. | Iniciar el diagnóstico Debug con una sesión efímera sobre Room en memoria. El login con PBKDF2 se conserva y se verifica con `AccesoYRoomTest`. |
+| [#18](https://github.com/lorarsam/Lumina/actions/runs/48314036984) | `diagnostico-lumina`: `Pixel8` y `pixel_xl` obtuvieron `RESULT: PASS`, 10/10 aserciones cada uno. Se mantuvieron las posiciones, los eventos de corte y los plazos de `firmware/eva2.yaml`. | Conservar los informes, seriales y métricas de cada AVD. |
 
 En #7, el emulador Android fue **37.3.10.0** y completó el arranque en unos 66,6 s. Los tiempos negativos de inicio en `serial-web.log` están referidos al inicio de la fase medida, no al reloj de pared. Revisar `resultado.txt`, `serial-web.log`, `serial-phone.log`, `worker-web.stderr.log` y `phone-emulator.log` en el [artefacto de #7](https://github.com/lorarsam/Lumina/actions/runs/47915581321/artifacts/16103334042). El fallo del ejemplo no identifica por sí solo un defecto de Hertzbench: también puede deberse al runtime o al entorno del runner.
 
@@ -52,7 +53,7 @@ Tras quitar la declaración de Foojay, la copia local en Windows compiló el APK
 
 El [artefacto de #15](https://github.com/lorarsam/Lumina/actions/runs/47958740009/artifacts/16122739194) documenta el contraste con arranque en frío. Las corridas #12, #14 y #15 son evidencia para reportar un problema intermitente del ejemplo oficial en este entorno. Los síntomas difieren entre corridas y no permiten atribuirlos a una única causa.
 
-**Reporte a los mantenedores:** [Hertzbench #127](https://github.com/Rixmerz/hertzbench/issues/127) registra el entorno, los pasos de reproducción y las corridas con y sin snapshot. El reporte documenta la incidencia según la opción A de la guía EVA2 (pág. 8). Los dos `RESULT: PASS` del escenario propio de Lumina siguen pendientes.
+**Reporte a los mantenedores:** [Hertzbench #127](https://github.com/Rixmerz/hertzbench/issues/127) registra el entorno, los pasos de reproducción y las corridas con y sin snapshot. El reporte documenta la incidencia del ejemplo oficial según la opción A de la guía EVA2 (pág. 8).
 
 ### Primer diagnóstico directo de Lumina
 
@@ -65,6 +66,17 @@ La corrida #16 probó [el commit `b7db79a` de `main`](https://github.com/lorarsa
 
 Los registros de #16 muestran que Android y el ESP32 sí intercambiaron datos, pero por sí solos no identifican qué demoró la primera lectura. El [artefacto de #17](https://github.com/lorarsam/Lumina/actions/runs/48311018812/artifacts/16291517169) permite separar la demora de autenticación de un fallo de ruta en otro AVD. Además, en `pixel_xl` la primera lectura quedó registrada junto a «enlace recuperado»: era el primer contacto, no la recuperación de un enlace ya establecido. Se corrigió ese registro para que la aserción de contingencia exija haber leído al menos una vez antes del corte. Los plazos del escenario se conservan.
 
+### Resultado de integración · corrida #18
+
+El [artefacto de #18](https://github.com/lorarsam/Lumina/actions/runs/48314036984/artifacts/16292700291) contiene ambos `resultado.txt`, los registros seriales, las métricas y `version.txt`. Conviene descargarlo antes de que expire. La corrida usó [el commit `29ce5dd`](https://github.com/lorarsam/Lumina/commit/29ce5dd1c986771df922fadca3158bbe41e53621) y el modo `diagnostico-lumina`, con dos perfiles de AVD distintos sobre la misma imagen Android API 36 y restauración de snapshot.
+
+| AVD | Primera lectura guardada | Umbrales confirmados | Enlace recuperado | Aserciones |
+|---|---:|---:|---:|---:|
+| `Pixel8` | 7,219 s | 7,864 s | 104,298 s | 10/10 |
+| `pixel_xl` | 0,245 s | 1,452 s | 104,779 s | 10/10 |
+
+Los tiempos se miden desde el inicio de cada simulación. Los dos registros confirman lecturas en Room, órdenes de umbral y del actuador, rechazos HTTP 401 y 409, vuelta a modo automático y recuperación tras el corte programado. El login real y la persistencia en disco cuentan con evidencia separada de las pruebas instrumentadas.
+
 ## Material para el informe de factibilidad
 
 Usar la plantilla institucional `TI3V42_U4_S9_Plantilla_Informe.docx` para el documento final (hasta 25 páginas, referencias APA 6.ª). Esta bitácora sustenta sobre todo las secciones **Pruebas y validación** e **Impacto de limitaciones y restricciones**.
@@ -73,7 +85,7 @@ Usar la plantilla institucional `TI3V42_U4_S9_Plantilla_Informe.docx` para el do
 - **Comunicación inalámbrica:** ESP32 con Wi‑Fi simulado; describir el enlace HTTP, la verificación HMAC de los comandos, el contador antirrepetición y el retorno al modo automático. No atribuir cifrado al HTTP actual ni reportar ensayos físicos de antena.
 - **Aplicación móvil:** capturar las pantallas de Lumina y usar la matriz anterior para diferenciar persistencia, validación del contrato y pruebas de integración.
 - **Factibilidad:** analizar al menos tres entornos de aplicación. Separar viabilidad técnica, costos estimados, restricciones y recomendaciones por entorno; distinguir la alineación con buenas prácticas OT de una certificación que no se ha verificado.
-- **Conclusiones:** actualizar después de las pruebas. Para la entrega aún faltan los `RESULT: PASS` de Lumina en dos AVD y la demostración.
+- **Conclusiones:** usar los dos `RESULT: PASS` de #18 e identificar el commit probado. Para la entrega, conservar la evidencia y preparar la demostración de la versión que se vaya a presentar.
 
 ## Fuentes de verificación
 
