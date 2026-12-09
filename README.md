@@ -51,7 +51,7 @@ Si hay un corte, el gráfico conserva sus datos y la app sondea con espera creci
 
 ## Hertzbench
 
-**Estado de la evaluación:** el escenario propio obtuvo `RESULT: PASS` (10/10) en dos AVD en la [corrida #18](https://github.com/lorarsam/Lumina/actions/runs/48314036984), sobre el commit publicado `29ce5dd`. Las pruebas de login y persistencia pasaron por separado en Android 16 y 17. Consulta el [registro de verificación](docs/verificacion-eva2.md) para ver el alcance y los artefactos.
+**Evidencia EVA2:** el rediseño publicado en `d8a59f5` obtuvo `RESULT: PASS` (10/10) en `Pixel8` y `pixel_xl` en la [corrida #20](https://github.com/lorarsam/Lumina/actions/runs/48328211043). Consulta los [resultados conservados en el repositorio](docs/evidencia/eva2-corrida-20.md), la [bitácora](docs/verificacion-eva2.md) y la [guía para repetir la prueba en GitHub Actions](docs/hertzbench-actions.md). Las pruebas de login y persistencia se verificaron por separado.
 
 Validar el entorno con [el ejemplo oficial `android-web-esp32`](https://github.com/Rixmerz/hertzbench/blob/v0.4.2/hertzbench/scenarios/examples/android-web-esp32.yaml). Se necesitan los AVD, el SDK con `adb`/emulador, Hertzbench y `QEMU_ESP32_LIB` apuntando a la biblioteca Xtensa compatible con los ROM requeridos. Para compilar desde el directorio del sketch, la instalación de Hertzbench también necesita el backend de Velxio y su toolchain. Si se compila por separado, el escenario puede apuntar a una **imagen de flash combinada** `.bin` compatible en lugar de `./nodo_a`.
 

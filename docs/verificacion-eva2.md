@@ -1,6 +1,6 @@
 # Bitácora de verificación · Lumina EVA2
 
-**Estado:** las pruebas locales de Android están aprobadas. El escenario propio de Lumina obtuvo `RESULT: PASS` en dos AVD en la corrida #18. La evidencia de integración corresponde al commit `29ce5dd`; el rediseño local aún no se incluyó en esa corrida.
+**Estado:** el rediseño publicado en `d8a59f5` pasó 12 pruebas instrumentadas y obtuvo `RESULT: PASS` en dos AVD en la corrida #20. La [evidencia conservada en el repositorio](evidencia/eva2-corrida-20.md) identifica el commit y las aserciones de ambos AVD.
 
 ## Resultados locales · Windows 11
 
@@ -37,6 +37,8 @@
 | [#16](https://github.com/lorarsam/Lumina/actions/runs/47962349242) | `diagnostico-lumina` ejecutó el escenario propio en dos AVD con snapshot. Ambos registraron lecturas y confirmaciones HTTP, pero fuera de varios plazos del escenario: `Pixel8` pasó 6/10 aserciones y `pixel_xl` pasó 1/10. | `RESULT: FAIL` en ambos. Revisar qué demoró la primera lectura. Mantener las mismas aserciones para comparar la siguiente prueba. |
 | [#17](https://github.com/lorarsam/Lumina/actions/runs/48311018812) | Con mediciones de arranque: `Pixel8` no superó la verificación de ruta por `wlan0` de Hertzbench. En `pixel_xl`, abrir Room tardó 1,648 s, el alta temporal 43,516 s y validar la contraseña 50,866 s. La primera lectura llegó al segundo 98,307 de la simulación. | Iniciar el diagnóstico Debug con una sesión efímera sobre Room en memoria. El login con PBKDF2 se conserva y se verifica con `AccesoYRoomTest`. |
 | [#18](https://github.com/lorarsam/Lumina/actions/runs/48314036984) | `diagnostico-lumina`: `Pixel8` y `pixel_xl` obtuvieron `RESULT: PASS`, 10/10 aserciones cada uno. Se mantuvieron las posiciones, los eventos de corte y los plazos de `firmware/eva2.yaml`. | Conservar los informes, seriales y métricas de cada AVD. |
+| [#19](https://github.com/lorarsam/Lumina/actions/runs/48325955027) | El APK del rediseño (`d8a59f5`) compiló. En ambos AVD con snapshot, Hertzbench se detuvo antes de abrir Lumina: no encontró ruta por `wlan0` y el emulador devolvió `Network is unreachable`. | Repetir con arranque en frío y las mismas aserciones. [Artefacto #19](https://github.com/lorarsam/Lumina/actions/runs/48325955027/artifacts/16295203506). |
+| [#20](https://github.com/lorarsam/Lumina/actions/runs/48328211043) | El mismo commit `d8a59f5` obtuvo `RESULT: PASS` (10/10) en `Pixel8` y `pixel_xl` con arranque en frío. | [Informes y artefacto #20](evidencia/eva2-corrida-20.md), correspondientes a la interfaz publicada. |
 
 En #7, el emulador Android fue **37.3.10.0** y completó el arranque en unos 66,6 s. Los tiempos negativos de inicio en `serial-web.log` están referidos al inicio de la fase medida, no al reloj de pared. Revisar `resultado.txt`, `serial-web.log`, `serial-phone.log`, `worker-web.stderr.log` y `phone-emulator.log` en el [artefacto de #7](https://github.com/lorarsam/Lumina/actions/runs/47915581321/artifacts/16103334042). El fallo del ejemplo no identifica por sí solo un defecto de Hertzbench: también puede deberse al runtime o al entorno del runner.
 
@@ -86,7 +88,7 @@ Usar la plantilla institucional `TI3V42_U4_S9_Plantilla_Informe.docx` para el do
 - **Comunicación inalámbrica:** ESP32 con Wi‑Fi simulado; describir el enlace HTTP, la verificación HMAC de los comandos, el contador antirrepetición y el retorno al modo automático. No atribuir cifrado al HTTP actual ni reportar ensayos físicos de antena.
 - **Aplicación móvil:** capturar las pantallas de Lumina y usar la matriz anterior para diferenciar persistencia, validación del contrato y pruebas de integración.
 - **Factibilidad:** analizar al menos tres entornos de aplicación. Separar viabilidad técnica, costos estimados, restricciones y recomendaciones por entorno; distinguir la alineación con buenas prácticas OT de una certificación que no se ha verificado.
-- **Conclusiones:** usar los dos `RESULT: PASS` de #18 e identificar el commit probado. Para la entrega, conservar la evidencia y preparar la demostración de la versión que se vaya a presentar.
+- **Conclusiones:** usar los dos `RESULT: PASS` de #20 para la versión del rediseño e identificar el commit probado. Para la entrega, conservar la evidencia y preparar la demostración.
 
 ## Fuentes de verificación
 
