@@ -15,6 +15,12 @@
 | Ejemplo oficial `udp-3-scripted.yaml` | `RESULT: PASS` (5/5). Usó generadores de tráfico, sin firmware ESP32 ni Android. |
 | Ejecución con ESP32 en Windows | Bloqueada inicialmente por `libqemu-xtensa not found`. La biblioteca Xtensa no estaba disponible; también se observó un aviso de RAM en un intento anterior. Se migró la prueba integrada a GitHub Actions con Ubuntu 24.04. |
 
+## Verificación posterior en Pixel_8
+
+`Pixel_8` es el AVD del flujo local actual. La versión de entrega compiló en Debug y Release y pasó 5 pruebas unitarias y 19 instrumentadas. Las pruebas instrumentadas cubren el acceso, la migración de SQLite, la sesión persistente, la vinculación y la interfaz. La instalación de uso conservó la cuenta, las lecturas, la URL y la clave cifrada del nodo al actualizar el APK.
+
+Para compilar, actualizar y repetir las pruebas sin borrar datos, usa el flujo del [README](../README.md#usar-y-probar-lumina-en-pixel_8). En el recorrido con un nodo HTTP simulado se comprobaron ambos modos de control, las aperturas de 0 %, 50 % y 100 % con los botones y una posición intermedia con el dial. La integración de radio documentada a continuación corresponde a la revisión ejecutada en cada corrida.
+
 ## GitHub Actions · Hertzbench v0.4.4
 
 | Corrida | Resultado observado | Acción o decisión |
