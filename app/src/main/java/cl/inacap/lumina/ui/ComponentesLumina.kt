@@ -1,6 +1,7 @@
 package cl.inacap.lumina.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -14,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -24,6 +27,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cl.inacap.lumina.ui.theme.naranjaLumina
+import cl.inacap.lumina.ui.theme.tintaSobreNaranja
 import cl.inacap.lumina.R
 
 @Composable
@@ -71,13 +76,16 @@ internal fun Accion(@StringRes texto: Int, modifier: Modifier = Modifier, habili
     val medidas = modifier.fillMaxWidth().heightIn(min = 50.dp)
     if (contorno) OutlinedButton(tocar, medidas, enabled = habilitada, shape = forma,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), content = contenido)
-    else Button(tocar, medidas, enabled = habilitada, shape = forma, content = contenido)
+    else Button(tocar, medidas, enabled = habilitada, shape = forma,
+        colors = ButtonDefaults.buttonColors(containerColor = naranjaLumina, contentColor = tintaSobreNaranja),
+        content = contenido)
 }
 
 @Composable
 internal fun CampoLumina(valor: String, cambiar: (String) -> Unit, @StringRes etiqueta: Int,
                         icono: PanelGlyph? = null, tipo: KeyboardType = KeyboardType.Text,
-                        secreto: Boolean = false, error: Boolean = false, ayuda: String? = null) {
+                        secreto: Boolean = false, error: Boolean = false, ayuda: String? = null,
+                        opcionesTeclado: KeyboardOptions = KeyboardOptions(keyboardType = tipo)) {
     var visible by remember { mutableStateOf(false) }
     val esquema = MaterialTheme.colorScheme
     val texto = stringResource(etiqueta)
@@ -90,7 +98,7 @@ internal fun CampoLumina(valor: String, cambiar: (String) -> Unit, @StringRes et
                     modifier = Modifier.size(20.dp))
             }
         }}, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-        keyboardOptions = KeyboardOptions(keyboardType = tipo), isError = error,
+        keyboardOptions = opcionesTeclado, isError = error,
         supportingText = ayuda?.let { { Text(it) } }, visualTransformation =
             if (secreto && !visible) PasswordVisualTransformation() else VisualTransformation.None,
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = esquema.surfaceVariant,
@@ -122,9 +130,15 @@ internal fun TarjetaLumina(modifier: Modifier = Modifier, color: Color = Materia
 }
 
 @Composable
+internal fun LogoLumina(modifier: Modifier = Modifier, monocromo: Boolean = false) {
+    Image(painterResource(R.drawable.lumina_marca), contentDescription = null, modifier = modifier,
+        colorFilter = if (monocromo) ColorFilter.tint(MaterialTheme.colorScheme.onBackground) else null)
+}
+
+@Composable
 internal fun Marca(icono: Dp, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        IconoPanel(PanelGlyph.Sunrise, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(icono))
+        LogoLumina(Modifier.size(icono))
         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
     }
 }

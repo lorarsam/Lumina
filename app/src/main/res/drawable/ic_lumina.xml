@@ -1,6 +1,5 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#FDF4E9" android:pathData="M4,0H44Q48,0 48,4V44Q48,48 44,48H4Q0,48 0,44V4Q0,0 4,0Z" />
-    <path android:strokeColor="#994703" android:strokeWidth="2.5" android:strokeLineCap="round"
-        android:pathData="M9,13H32M11,18H30M11,23H30M11,28H30M11,33H30M11,38H30M14,13V38M27,13V38M35,18L40,15M35,23H41M35,28L40,31" />
-</vector>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/lumina_logo_fondo" />
+    <foreground android:drawable="@drawable/lumina_icono_frente" />
+    <monochrome android:drawable="@drawable/lumina_icono_frente" />
+</adaptive-icon>

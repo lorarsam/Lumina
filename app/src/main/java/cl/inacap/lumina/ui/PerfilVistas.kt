@@ -3,6 +3,8 @@ package cl.inacap.lumina.ui
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -10,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -19,6 +22,7 @@ import cl.inacap.lumina.Conexion
 import cl.inacap.lumina.LuminaUi
 import cl.inacap.lumina.R
 import cl.inacap.lumina.data.AccesoLocal
+import cl.inacap.lumina.data.Apariencia
 
 @Composable
 internal fun AvatarCuenta(ui: LuminaUi, medida: Dp, modifier: Modifier = Modifier) {
@@ -37,8 +41,10 @@ internal fun AvatarCuenta(ui: LuminaUi, medida: Dp, modifier: Modifier = Modifie
 
 @Composable
 internal fun Perfil(ui: LuminaUi, volver: () -> Unit, persianas: () -> Unit, vincular: () -> Unit,
-                    calibrar: () -> Unit, historial: () -> Unit, cuenta: () -> Unit, salir: () -> Unit) {
+                    calibrar: () -> Unit, historial: () -> Unit, cuenta: () -> Unit, salir: () -> Unit,
+                    apariencia: Apariencia, cambiarApariencia: (Apariencia) -> Unit) {
     val nombre = ui.nombreCuenta.ifBlank { ui.usuario.orEmpty() }
+    var elegirApariencia by rememberSaveable { mutableStateOf(false) }
     ColumnaPantalla(Modifier.fillMaxSize().safeDrawingPadding()) {
         Cabecera(R.string.profile_title, volver)
         AvatarCuenta(ui, 80.dp, Modifier.align(Alignment.CenterHorizontally))
@@ -52,9 +58,11 @@ internal fun Perfil(ui: LuminaUi, volver: () -> Unit, persianas: () -> Unit, vin
         OpcionPerfil(PanelGlyph.Tune, R.string.calibration_title, R.string.profile_calibration_help, calibrar)
         OpcionPerfil(PanelGlyph.History, R.string.profile_activity, R.string.profile_activity_help, historial)
         OpcionPerfil(PanelGlyph.Account, R.string.profile_account, R.string.profile_account_help, cuenta)
+        OpcionPerfil(PanelGlyph.Sun, R.string.profile_appearance, apariencia.etiqueta()) { elegirApariencia = true }
         Spacer(Modifier.weight(1f))
         val colores = MaterialTheme.colorScheme
-        OutlinedButton(onClick = salir, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+        ui.mensaje?.let { Text(it, color = colores.error) }
+        OutlinedButton(onClick = salir, enabled = !ui.ocupado, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
             shape = MaterialTheme.shapes.medium, border = BorderStroke(1.dp, colores.error.copy(alpha = .55f)),
             colors = ButtonDefaults.outlinedButtonColors(containerColor = colores.errorContainer.copy(alpha = .48f), contentColor = colores.error)) {
             IconoPanel(PanelGlyph.Logout, modifier = Modifier.size(20.dp))
@@ -62,6 +70,33 @@ internal fun Perfil(ui: LuminaUi, volver: () -> Unit, persianas: () -> Unit, vin
             Text(stringResource(R.string.profile_sign_out), textAlign = TextAlign.Center)
         }
     }
+    if (elegirApariencia) AlertDialog(
+        onDismissRequest = { elegirApariencia = false },
+        title = { Text(stringResource(R.string.profile_appearance)) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                Apariencia.entries.forEach { opcion ->
+                    val activa = opcion == apariencia
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(activa, role = Role.RadioButton) {
+                        cambiarApariencia(opcion)
+                        elegirApariencia = false
+                    }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        RadioButton(selected = activa, onClick = null)
+                        Text(stringResource(opcion.etiqueta()))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { elegirApariencia = false }) { Text(stringResource(R.string.action_close)) } },
+    )
+}
+
+@StringRes
+private fun Apariencia.etiqueta() = when (this) {
+    Apariencia.CLARA -> R.string.appearance_light
+    Apariencia.OSCURA -> R.string.appearance_dark
+    Apariencia.SISTEMA -> R.string.appearance_system
 }
 
 @Composable

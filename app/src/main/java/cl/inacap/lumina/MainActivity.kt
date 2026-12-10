@@ -9,7 +9,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import cl.inacap.lumina.ui.LuminaApp
-import cl.inacap.lumina.ui.theme.LuminaTheme
 
 class MainActivity : ComponentActivity() {
     private val model: LuminaModel by viewModels()
@@ -21,7 +20,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         model.iniciar(HertzbenchRequest.from(intent))
-        setContent { LuminaTheme { LuminaApp(model) { pedirRed.launch(permission) } } }
+        setContent { LuminaApp(model) { pedirRed.launch(permission) } }
     }
 
     override fun onStart() {

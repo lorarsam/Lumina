@@ -1,6 +1,7 @@
 package cl.inacap.lumina.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -42,13 +43,25 @@ class AccesoLocal(private val dao: LuminaDao) {
     }
 }
 
-class ConfigLocal(context: Context) {
-    private val prefs = context.getSharedPreferences("lumina_local", Context.MODE_PRIVATE)
+class ConfigLocal internal constructor(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("lumina_local", Context.MODE_PRIVATE))
+
+    private companion object {
+        const val SESION = "sesion"
+        const val SESION_PERMANENTE = "v2:"
+    }
     val url: String get() = prefs.getString("nodo_url", "").orEmpty()
     val nombreCuenta: String get() = prefs.getString("nombre_cuenta", "").orEmpty()
     val nombrePersiana: String get() = prefs.getString("nombre_persiana", "").orEmpty()
     val ubicacionPersiana: String get() = prefs.getString("ubicacion_persiana", "").orEmpty()
     val bienvenidaPendiente: Boolean get() = !prefs.getBoolean("bienvenida_vista", false)
+    val apariencia: Apariencia get() = Apariencia.entries.firstOrNull {
+        it.name == prefs.getString("apariencia", null)
+    } ?: Apariencia.SISTEMA
+
+    fun guardarApariencia(apariencia: Apariencia) {
+        prefs.edit().putString("apariencia", apariencia.name).apply()
+    }
 
     fun editarCuenta(nombre: String) { prefs.edit().putString("nombre_cuenta", nombre).apply() }
     fun personalizarPersiana(nombre: String, ubicacion: String) {
@@ -64,26 +77,29 @@ class ConfigLocal(context: Context) {
         check(edit.commit()) { "No se pudo guardar la configuración" }
     }
 
-    fun clave(): ByteArray? = prefs.getString("nodo_key", null)?.let { stored ->
+    fun clave(): ByteArray? = prefs.getString("nodo_key", null)?.let { Protocolo.claveHex(descifrar(it)) }
+
+    fun guardarSesion(usuario: String): Boolean =
+        prefs.edit().putString(SESION, cifrar(SESION_PERMANENTE + usuario)).commit()
+
+    fun cerrarSesion(): Boolean = prefs.edit().remove(SESION).commit()
+
+    fun restaurarSesion(usuario: String): Boolean = runCatching {
+        val contenido = descifrar(prefs.getString(SESION, null) ?: return false)
+        if (contenido.startsWith(SESION_PERMANENTE)) contenido == SESION_PERMANENTE + usuario
+        else {
+            // La versión anterior guardaba solo el vencimiento de la única cuenta local.
+            val vencimiento = contenido.toLongOrNull() ?: return false
+            vencimiento > System.currentTimeMillis() && guardarSesion(usuario)
+        }
+    }.getOrDefault(false)
+
+    private fun descifrar(stored: String): String {
         val bytes = Base64.decode(stored, Base64.NO_WRAP)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, llaveAndroid(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-        Protocolo.claveHex(cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString())
+        return cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString()
     }
-
-    fun recordar(activo: Boolean) {
-        val edit = prefs.edit()
-        if (activo) edit.putString("sesion", cifrar((System.currentTimeMillis() + 24 * 60 * 60 * 1000L).toString()))
-        else edit.remove("sesion")
-        edit.apply()
-    }
-
-    fun sesionVigente(): Boolean = runCatching {
-        val bytes = Base64.decode(prefs.getString("sesion", null) ?: return false, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, llaveAndroid(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
-        cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString().toLong() > System.currentTimeMillis()
-    }.getOrDefault(false)
 
     private fun cifrar(value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

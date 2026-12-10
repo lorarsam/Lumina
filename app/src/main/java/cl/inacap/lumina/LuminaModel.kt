@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import cl.inacap.lumina.data.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,14 +33,28 @@ data class LuminaUi(
     val ubicacionPersiana: String = "",
     val bienvenidaPendiente: Boolean = false,
     val revisionConexion: Int = 0,
+    val aperturaSolicitada: Int? = null,
+    val aperturaAceptada: Boolean = false,
+    val automaticoSolicitado: Boolean? = null,
+    val aperturaEnEspera: Int? = null,
 ) {
     val controla: Boolean get() = conexion == Conexion.EN_LINEA && claveLista && (lectura?.siguiente ?: 0) > 0
+    val admiteApertura: Boolean get() = controla &&
+        (automaticoSolicitado == false || automaticoSolicitado == null && !ocupado && lectura?.modo == "MANUAL")
 }
 
 class LuminaModel(app: Application) : AndroidViewModel(app) {
     private var db = Room.databaseBuilder(app, LuminaDb::class.java, "lumina.db")
         .addMigrations(LuminaDb.MIGRACION_1_2).build()
     private val config = ConfigLocal(app)
+    private val _apariencia = MutableStateFlow(config.apariencia)
+    val apariencia = _apariencia.asStateFlow()
+
+    fun cambiarApariencia(apariencia: Apariencia) {
+        config.guardarApariencia(apariencia)
+        _apariencia.value = apariencia
+    }
+
     private val _ui = MutableStateFlow(LuminaUi())
     val ui = _ui.asStateFlow()
     private val _historial = MutableStateFlow<List<LecturaGuardada>>(emptyList())
@@ -50,6 +65,7 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
     private val commands = Mutex()
     private var link: EnlaceHttp? = null
     private var poll: Job? = null
+    private var refrescarLectura: Channel<Unit>? = null
     private var heartbeat: Job? = null
     private var operation: Job? = null
     private var stores: Job? = null
@@ -83,7 +99,7 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
             } else {
                 val cuenta = db.dao().cuenta()
                 val (saved, remembered) = withContext(Dispatchers.IO) {
-                    runCatching { config.clave() }.getOrNull() to config.sesionVigente()
+                    runCatching { config.clave() }.getOrNull() to (cuenta != null && config.restaurarSesion(cuenta.usuario))
                 }
                 link = config.url.takeIf { it.isNotBlank() }?.let { EnlaceHttp(getApplication(), it, saved) }
                 _ui.value = LuminaUi(iniciando = false, usuario = cuenta?.usuario?.takeIf { remembered },
@@ -99,26 +115,27 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun acceso(usuario: String, password: String, recordar: Boolean, nombre: String?) = operar {
+    fun acceso(usuario: String, password: String, nombre: String?) = operar {
         val creando = nombre != null && ui.value.nuevaCuenta
         val actor = AccesoLocal(db.dao()).iniciar(usuario, password, creando)
         if (actor == null) mensaje(if (ui.value.nuevaCuenta)
             texto(R.string.model_error_values) else texto(R.string.auth_wrong_credentials))
         else {
-            if (creando) config.editarCuenta(nombre.trim())
-            withContext(Dispatchers.IO) { config.recordar(recordar) }
+            if (creando) {
+                config.editarCuenta(nombre.trim())
+                _ui.update { it.copy(nuevaCuenta = false) }
+            }
+            check(withContext(Dispatchers.IO) { config.guardarSesion(actor) }) { texto(R.string.auth_session_save_error) }
             _ui.update { it.copy(usuario = actor, nuevaCuenta = false, mensaje = null, nombreCuenta = config.nombreCuenta) }
             activar()
         }
     }
 
-    fun salir() {
-        if (testRequest != null) return
+    fun salir() = operar {
+        if (testRequest != null) return@operar
+        check(withContext(Dispatchers.IO) { config.cerrarSesion() }) { texto(R.string.auth_session_close_error) }
         detener()
-        operation?.cancel()
-        operation = null
-        config.recordar(false)
-        _ui.update { it.copy(usuario = null, lectura = null, recibida = null, mensaje = null, ocupado = false) }
+        _ui.update { it.copy(usuario = null, lectura = null, recibida = null, mensaje = null) }
     }
 
     fun configurar(url: String, clave: String) = operar {
@@ -177,7 +194,9 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
         if (poll?.isActive == true) return
         val generation = ++version
         _ui.update { it.copy(conexion = Conexion.CONECTANDO) }
-        poll = viewModelScope.launch { sondear(current, generation) }
+        val solicitudes = Channel<Unit>(Channel.CONFLATED)
+        refrescarLectura = solicitudes
+        poll = viewModelScope.launch { sondear(current, generation, solicitudes) }
         heartbeat = viewModelScope.launch {
             while (isActive) {
                 delay(2000)
@@ -198,21 +217,27 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
     private fun detener() {
         version++
         sesionManual = false
+        limpiarAperturaSolicitada()
+        limpiarCambioModo()
         poll?.cancel(); poll = null
+        refrescarLectura?.close(); refrescarLectura = null
         heartbeat?.cancel(); heartbeat = null
     }
 
-    private suspend fun sondear(current: EnlaceHttp, generation: Int) {
+    private suspend fun sondear(current: EnlaceHttp, generation: Int, solicitudes: Channel<Unit>) {
         var periodo = 2000L
         var cortes = false
         var contador = 0
         val inicio = SystemClock.elapsedRealtime()
         var intentos = 0
         while (currentCoroutineContext().isActive && version == generation) {
+            solicitudes.tryReceive()
+            val revisionAntesDeLeer = revisionManual
             try {
                 intentos++
-                val revisionAntesDeLeer = revisionManual
                 val lectura = current.leer()
+                if (generation != version) return
+                if (revisionAntesDeLeer != revisionManual) continue
                 val previa = ui.value.lectura
                 val timestamp = System.currentTimeMillis()
                 db.dao().guardar(LecturaGuardada(nodo = current.base, timestamp = timestamp, adc = lectura.adc, alto = lectura.alto,
@@ -232,15 +257,26 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
                         current.base, previa.porcentaje, lectura.porcentaje)
                 else if (previa != null && lectura.modo != previa.modo && lectura.modo == "AUTO")
                     alerta(TipoEvento.AUTOMATICO, texto(R.string.history_mode_observed, texto(R.string.history_automatic)), current.base)
-                if (lectura.modo == "AUTO" && revisionAntesDeLeer == revisionManual) sesionManual = false
-                _ui.update { it.copy(lectura = lectura, recibida = timestamp - lectura.edadMs, conexion = Conexion.EN_LINEA) }
+                // Room suspende: una orden puede haber sido aceptada mientras se guardaba esta muestra.
+                if (generation != version) return
+                if (revisionAntesDeLeer != revisionManual) continue
+                if (lectura.modo == "AUTO" && ui.value.automaticoSolicitado == null) sesionManual = false
+                _ui.update {
+                    val muestraPosterior = it.aperturaAceptada && revisionAntesDeLeer == revisionManual
+                    it.copy(lectura = lectura, recibida = timestamp - lectura.edadMs, conexion = Conexion.EN_LINEA,
+                        aperturaSolicitada = it.aperturaSolicitada.takeUnless { muestraPosterior },
+                        aperturaAceptada = it.aperturaAceptada && !muestraPosterior)
+                }
                 periodo = 2000L
                 cortes = false
                 if (ui.value.claveLista && lectura.siguiente > 0) sincronizar(current)
             } catch (e: CancellationException) { throw e }
             catch (e: IOException) {
+                if (generation != version) return
+                if (revisionAntesDeLeer != revisionManual) continue
                 sesionManual = false
-                _ui.update { it.copy(conexion = Conexion.RECONECTANDO) }
+                _ui.update { it.copy(conexion = Conexion.RECONECTANDO, aperturaSolicitada = null, aperturaAceptada = false,
+                    automaticoSolicitado = null, aperturaEnEspera = null) }
                 if (!cortes) {
                     alerta(if (e is LecturaInvalida) TipoEvento.SEGURIDAD else TipoEvento.CONEXION,
                         texto(if (e is LecturaInvalida) R.string.history_bad_reading else R.string.panel_disconnected), current.base)
@@ -252,35 +288,124 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
                 cortes = true
             } catch (_: SecurityException) {
                 sesionManual = false
-                _ui.update { it.copy(conexion = Conexion.PERMISO) }
+                _ui.update { it.copy(conexion = Conexion.PERMISO, aperturaSolicitada = null, aperturaAceptada = false,
+                    automaticoSolicitado = null, aperturaEnEspera = null) }
                 return
             }
-            delay(periodo)
+            withTimeoutOrNull(periodo) { solicitudes.receiveCatching() }
         }
     }
 
-    fun ordenar(accion: String) = enviarOrden(accion, renovarManual = true)
+    fun ordenar(accion: String) {
+        val valor = destinoDe(accion) ?: return
+        val estado = ui.value
+        if (!estado.admiteApertura || !foreground || !allowed) return
+        if (estado.automaticoSolicitado == false) {
+            _ui.update { it.copy(aperturaEnEspera = valor) }
+        } else enviarOrden(accion, renovarManual = true)
+    }
 
-    fun probarMovimiento(accion: String) = enviarOrden(accion, renovarManual = false)
-
-    private fun enviarOrden(accion: String, renovarManual: Boolean) = operar {
+    fun cambiarModo(automatico: Boolean) = operar {
         val current = link ?: error("Configura la conexión con el Nodo A")
         check(ui.value.controla && foreground && allowed) { "El Nodo A no está listo para recibir comandos" }
         val generation = version
+        val modo = if (automatico) "AUTO" else "MANUAL"
+        if (ui.value.lectura?.modo == modo) return@operar
+        _ui.update { it.copy(automaticoSolicitado = automatico, aperturaEnEspera = null,
+            aperturaSolicitada = null, aperturaAceptada = false) }
+        var aceptado = false
+        fun vigente() = generation == version && ui.value.controla && ui.value.automaticoSolicitado == automatico
+        try {
+            val apertura = commands.withLock {
+                val previa = current.leer()
+                if (!vigente()) return@withLock null
+                val accion = if (automatico) "ACT:AUTO" else "POS:${previa.porcentaje}"
+                val respuesta = mandar(current, accion, previa)
+                if (!vigente()) return@withLock null
+                if (!respuesta.confirma(accion)) {
+                    reportarRechazo(respuesta.codigo)
+                    return@withLock null
+                }
+                aceptado = true
+                revisionManual++
+                sesionManual = !automatico
+
+                val lectura = current.leer()
+                if (!vigente()) return@withLock null
+                revisionManual++ // Invalida cualquier sondeo concurrente que observó un estado previo.
+                sesionManual = lectura.modo == "MANUAL" && !automatico
+                val ajuste = ui.value.aperturaEnEspera?.takeIf {
+                    !automatico && lectura.modo == modo && lectura.siguiente > 0 && it != lectura.porcentaje
+                }
+                val momento = System.currentTimeMillis() - lectura.edadMs
+                _ui.update { it.copy(lectura = lectura, recibida = momento,
+                    automaticoSolicitado = null, aperturaEnEspera = null, aperturaSolicitada = ajuste,
+                    mensaje = if (lectura.modo == modo) texto(R.string.history_order_accepted) else texto(R.string.model_mode_unconfirmed)) }
+                ajuste
+            }
+            if (apertura != null && generation == version && ui.value.controla) {
+                ejecutarOrden("POS:$apertura", renovarManual = true, exigeManual = true)
+            }
+        } catch (_: IOException) {
+            if (generation == version) {
+                if (!aceptado) sesionManual = false
+                mensaje(texto(R.string.model_mode_unconfirmed))
+            }
+        } finally {
+            if (generation == version) {
+                limpiarCambioModo()
+                refrescarLectura?.trySend(Unit)
+            }
+        }
+    }
+
+    fun probarMovimiento(accion: String) = enviarOrden(accion, renovarManual = false)
+
+    private fun limpiarAperturaSolicitada() {
+        _ui.update { it.copy(aperturaSolicitada = null, aperturaAceptada = false) }
+    }
+
+    private fun limpiarCambioModo() {
+        _ui.update { it.copy(automaticoSolicitado = null, aperturaEnEspera = null) }
+    }
+
+    private fun destinoDe(accion: String) = when {
+        accion == "ACT:ON" -> 100
+        accion == "ACT:OFF" -> 0
+        accion.startsWith("POS:") -> accion.removePrefix("POS:").toIntOrNull()?.takeIf { it in 0..100 }
+        else -> null
+    }
+
+    private fun enviarOrden(accion: String, renovarManual: Boolean) = operar {
+        ejecutarOrden(accion, renovarManual)
+    }
+
+    private suspend fun ejecutarOrden(accion: String, renovarManual: Boolean, exigeManual: Boolean = false) {
+        val current = link ?: return
+        if (!ui.value.controla || !foreground || !allowed) return
+        val generation = version
+        val destino = destinoDe(accion)
+        if (exigeManual && ui.value.aperturaSolicitada != destino) return
+        _ui.update { it.copy(aperturaSolicitada = destino, aperturaAceptada = false) }
+        var aceptada = false
         try {
             commands.withLock {
                 val lectura = current.leer()
-                if (generation != version) return@withLock
+                if (generation != version || !ui.value.controla || ui.value.aperturaSolicitada != destino) return@withLock
+                if (exigeManual && lectura.modo != "MANUAL") {
+                    mensaje(texto(R.string.model_mode_unconfirmed))
+                    refrescarLectura?.trySend(Unit)
+                    return@withLock
+                }
                 val respuesta = mandar(current, accion, lectura)
+                if (generation != version) return@withLock
                 if (respuesta.confirma(accion)) {
                     revisionManual++
-                    val destino = when (accion) {
-                        "ACT:ON" -> 100
-                        "ACT:OFF" -> 0
-                        else -> accion.removePrefix("POS:").toIntOrNull().takeIf { accion.startsWith("POS:") }
-                    }
+                    aceptada = true
                     sesionManual = renovarManual && generation == version && destino != null
+                    _ui.update { it.copy(aperturaAceptada = it.aperturaSolicitada != null) }
                     mensaje(texto(R.string.history_order_accepted))
+                    refrescarLectura?.trySend(Unit)
                     if (destino != null) alerta(TipoEvento.MANUAL,
                         texto(R.string.history_opening_changed, porcentaje(destino)), current.base, lectura.porcentaje, destino)
                 } else reportarRechazo(respuesta.codigo)
@@ -289,6 +414,8 @@ class LuminaModel(app: Application) : AndroidViewModel(app) {
             sesionManual = false
             mensaje(texto(R.string.model_order_unconfirmed))
             alerta(TipoEvento.CONEXION, texto(R.string.history_motion_unconfirmed), current.base)
+        } finally {
+            if (!aceptada) limpiarAperturaSolicitada()
         }
     }
 

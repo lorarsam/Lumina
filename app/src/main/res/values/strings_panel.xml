@@ -4,6 +4,11 @@
     <string name="panel_device">Tu persiana</string>
     <string name="panel_node">Nodo A · ESP32</string>
     <string name="panel_link_online">Conectada</string>
+    <string name="panel_state_open">Abierta</string>
+    <string name="panel_state_closed">Cerrada</string>
+    <string name="panel_state_partial">Apertura parcial</string>
+    <string name="panel_state_disconnected">Desconectada</string>
+    <string name="panel_read_only">Solo lectura</string>
     <string name="panel_link_unconfigured">Sin configurar</string>
     <string name="panel_link_checking">Conectando…</string>
     <string name="panel_link_permission">Permiso pendiente</string>
@@ -36,6 +41,10 @@
     <string name="panel_close">Cerrar</string>
     <string name="panel_manual_opening">Apertura manual</string>
     <string name="panel_position_preview">Vista previa: %1$s</string>
+    <string name="panel_preview_label">Vista previa</string>
+    <string name="panel_wait_ack">Esperando confirmación</string>
+    <string name="panel_wait_mode">Confirmando cambio de modo…</string>
+    <string name="panel_wait_reading">Orden aceptada · Actualizando</string>
     <string name="panel_auto_mode">Modo automático</string>
     <string name="panel_auto_light">Control por luz ambiental</string>
     <string name="panel_auto_manual">Control manual temporal</string>

@@ -24,7 +24,7 @@ class VincularPersianaTest {
         val url = "http://192.168.4.11/"
         compose.setContent {
             LuminaTheme {
-                LuminaContenido(ui.value, emptyList(), emptyList(), acceder = { _, _, _, _ -> }, salir = {},
+                LuminaContenido(ui.value, emptyList(), emptyList(), acceder = { _, _, _ -> }, salir = {},
                     configurarNodo = { address, _ ->
                         assertEquals(url, address)
                         ui.value = ui.value.copy(url = address, conexion = Conexion.CONECTANDO, revisionConexion = 1)
@@ -52,8 +52,10 @@ class VincularPersianaTest {
         campo("Nombre de la persiana").performScrollTo().performTextInput("Ventanal")
         campo("Ubicación (opcional)").performScrollTo().performTextInput("Estudio")
         compose.onNodeWithText("Finalizar configuración").performScrollTo().performClick()
-        compose.onNodeWithText("Ventanal").assertIsDisplayed()
+        compose.onNodeWithText("Apertura parcial").assertIsDisplayed()
         compose.onAllNodesWithText("73 %").onFirst().assertIsDisplayed()
+        compose.onNodeWithText("Apertura parcial").performClick()
+        compose.onNodeWithText("Ventanal").assertIsDisplayed()
         compose.runOnIdle { assertEquals(listOf("Ventanal" to "Estudio"), nombres) }
     }
 
@@ -62,7 +64,7 @@ class VincularPersianaTest {
         val ui = LuminaUi(iniciando = false, usuario = "prueba", url = "http://192.168.4.11/", conexion = Conexion.CONECTANDO)
         compose.setContent {
             LuminaTheme {
-                LuminaContenido(ui, emptyList(), emptyList(), acceder = { _, _, _, _ -> }, salir = {},
+                LuminaContenido(ui, emptyList(), emptyList(), acceder = { _, _, _ -> }, salir = {},
                     configurarNodo = { _, _ -> llamadas++ }, ordenar = {}, pedirRed = {}, limpiarAlertas = {}, calibrar = { _, _ -> })
             }
         }
@@ -83,7 +85,7 @@ class VincularPersianaTest {
             .joinToString("") { String.format(Locale.ROOT, "%02x", it) }
         compose.setContent {
             LuminaTheme {
-                LuminaContenido(inicial, emptyList(), emptyList(), acceder = { _, _, _, _ -> }, salir = {},
+                LuminaContenido(inicial, emptyList(), emptyList(), acceder = { _, _, _ -> }, salir = {},
                     configurarNodo = { url, clave -> configuraciones.add(url to clave) },
                     ordenar = {}, pedirRed = {}, limpiarAlertas = {}, calibrar = { _, _ -> })
             }

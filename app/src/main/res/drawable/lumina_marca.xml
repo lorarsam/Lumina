@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="530.97" android:viewportHeight="534.2">
+    <path android:fillColor="@color/lumina_logo_naranja" android:pathData="@string/lumina_logo_l" />
+    <path android:fillColor="@color/lumina_logo_naranja" android:pathData="@string/lumina_logo_lamas_sol" />
+</vector>

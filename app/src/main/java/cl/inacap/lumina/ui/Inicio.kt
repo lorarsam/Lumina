@@ -1,16 +1,18 @@
 package cl.inacap.lumina.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -27,9 +29,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import cl.inacap.lumina.Conexion
@@ -37,215 +39,130 @@ import cl.inacap.lumina.LuminaUi
 import cl.inacap.lumina.R
 import cl.inacap.lumina.data.Lectura
 import cl.inacap.lumina.data.LecturaGuardada
-import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Inicio(modifier: Modifier, ui: LuminaUi, historial: List<LecturaGuardada>, ordenar: (String) -> Unit,
-                    configurar: () -> Unit, pedirRed: () -> Unit, verAlertas: () -> Unit) {
+                     configurar: () -> Unit, pedirRed: () -> Unit, verAlertas: () -> Unit,
+                     cambiarModo: (Boolean) -> Unit = {}) {
+    val muestras = remember(historial, ui.url) { historial.filter { it.nodo == ui.url } }
+    val ultima = muestras.firstOrNull()
     val lectura = ui.lectura
-    val listo = ui.controla && !ui.ocupado
-    val nodo = remember(historial, ui.url) { historial.filter { it.nodo == ui.url } }
-    val ultima = nodo.firstOrNull()
+    val conectado = ui.conexion == Conexion.EN_LINEA && lectura != null
     val posicion = lectura?.porcentaje ?: ultima?.porcentaje
-    val angulo = lectura?.angulo ?: ultima?.angulo
-    val momento = ui.recibida ?: ultima?.timestamp
-    val actualizada = ui.conexion == Conexion.EN_LINEA && lectura != null
+    val modo = if (!conectado) null else when (ui.automaticoSolicitado) {
+        true -> "AUTO"
+        false -> "MANUAL"
+        null -> lectura?.modo
+    }
+    val listo = ui.controla && !ui.ocupado
+    val manual = ui.admiteApertura
     var borrador by remember(ui.url) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(listo) { if (!listo) borrador = null }
-    val edicion = borrador.takeIf { listo }
+    var detalles by remember(ui.url) { mutableStateOf(false) }
+    val edicion = borrador.takeIf { manual }
+    val solicitada = ui.aperturaSolicitada.takeIf { conectado }
+    val destino = ui.aperturaEnEspera.takeIf { conectado } ?: solicitada ?: posicion
+    val animada by animateFloatAsState((edicion ?: destino?.toFloat()) ?: 0f,
+        animationSpec = if (edicion != null || !conectado) snap() else DialTransicion, label = "apertura")
+    val visible = (edicion ?: animada).takeIf { destino != null || edicion != null }
     val colores = MaterialTheme.colorScheme
+    val estado = stringResource(when (ui.conexion) {
+        Conexion.RECONECTANDO -> R.string.panel_state_disconnected
+        Conexion.EN_LINEA -> when (posicion.takeIf { conectado }) {
+            0 -> R.string.panel_state_closed
+            100 -> R.string.panel_state_open
+            null -> R.string.panel_no_reading
+            else -> R.string.panel_state_partial
+        }
+        else -> estadoConexion(ui.conexion)
+    })
+    val ordenAceptada = stringResource(R.string.history_order_accepted)
+    val indicacion = when {
+        ui.conexion == Conexion.CONFIGURAR -> stringResource(R.string.panel_link_device_empty)
+        edicion != null -> stringResource(R.string.panel_preview_label)
+        ui.automaticoSolicitado != null && conectado -> stringResource(R.string.panel_wait_mode)
+        solicitada != null -> stringResource(if (ui.aperturaAceptada) R.string.panel_wait_reading else R.string.panel_wait_ack)
+        ui.mensaje != null && ui.mensaje != ordenAceptada -> ui.mensaje
+        ui.conexion == Conexion.RECONECTANDO -> stringResource(R.string.panel_link_retrying)
+        conectado && !ui.claveLista -> stringResource(R.string.panel_read_only)
+        conectado && !ui.controla -> stringResource(R.string.panel_control_unavailable)
+        modo == "AUTO" -> stringResource(R.string.panel_auto_light)
+        modo == "MANUAL" -> stringResource(R.string.panel_auto_manual)
+        else -> null
+    }
+    val accionEstado: () -> Unit = when {
+        ui.conexion == Conexion.CONFIGURAR -> configurar
+        ui.conexion == Conexion.PERMISO -> pedirRed
+        else -> { { detalles = true } }
+    }
 
-    Column(modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (ui.conexion == Conexion.CONFIGURAR) {
-            Spacer(Modifier.height(36.dp))
-            PanelVacio(configurar)
-        } else {
-            NodoPanel(ui, configurar)
-            when (ui.conexion) {
-                Conexion.RECONECTANDO -> PanelAviso(R.string.panel_disconnected, R.string.panel_disconnected_help,
-                    colores.errorContainer, colores.onErrorContainer) {
-                    momento?.let { Text(stringResource(R.string.panel_last_contact, hora(it)), style = MaterialTheme.typography.bodySmall) }
-                    OutlinedButton(onClick = verAlertas, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colores.onErrorContainer)) {
-                        Text(stringResource(R.string.panel_view_alerts))
-                    }
-                }
-                Conexion.PERMISO -> PanelAviso(R.string.panel_link_permission, R.string.panel_permission_help,
-                    colores.tertiaryContainer, colores.onTertiaryContainer) {
-                    Button(onClick = pedirRed) { Text(stringResource(R.string.panel_allow_network)) }
-                }
-                Conexion.EN_LINEA -> if (!ui.claveLista) {
-                    PanelAviso(R.string.panel_configure, R.string.panel_key_required, colores.tertiaryContainer, colores.onTertiaryContainer) {
-                        Button(onClick = configurar) { Text(stringResource(R.string.panel_configure)) }
-                    }
-                } else if (lectura?.siguiente == 0L) {
-                    PanelAviso(R.string.panel_control_unavailable, null, colores.tertiaryContainer, colores.onTertiaryContainer) {}
-                }
-                else -> Unit
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val compacto = maxHeight < 500.dp
+        val margen = (maxWidth * .045f).coerceIn(12.dp, 22.dp)
+        val dial = (maxHeight * .255f).coerceIn(86.dp, 240.dp)
+        val aire = (maxHeight * .10f).coerceIn(6.dp, 94.dp)
+            .coerceAtMost((maxHeight - dial - 168.dp).coerceAtLeast(0.dp) * .30f)
+        Column(Modifier.align(Alignment.TopCenter).widthIn(max = 600.dp).fillMaxSize()
+            .padding(start = margen, end = margen, bottom = dial + aire),
+            verticalArrangement = Arrangement.spacedBy(if (compacto) 6.dp else 9.dp)) {
+            val detalle = stringResource(R.string.panel_view_alerts)
+            Row(Modifier.fillMaxWidth().heightIn(min = if (compacto) 36.dp else 40.dp)
+                .clickable(onClickLabel = detalle, onClick = accionEstado), verticalAlignment = Alignment.CenterVertically) {
+                Text(estado, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (ui.conexion == Conexion.RECONECTANDO) colores.error else colores.onSurface)
             }
-            AperturaPanel(posicion, actualizada, edicion?.roundToInt())
-            ControlesRapidos(listo, posicion.takeIf { actualizada }, ordenar)
-            if (posicion != null) {
-                val porcentaje = stringResource(R.string.panel_percent, edicion?.roundToInt() ?: posicion)
-                val nombreControl = stringResource(R.string.panel_manual_opening)
-                PanelTarjeta {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(nombreControl, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                        Text(porcentaje, color = if (listo) colores.primary else colores.onSurfaceVariant,
-                            style = MaterialTheme.typography.titleSmall)
-                    }
-                    val sliderColors = SliderDefaults.colors(inactiveTrackColor = colores.outline)
-                    Slider(value = edicion ?: posicion.toFloat(), enabled = listo, valueRange = 0f..100f,
-                        modifier = Modifier.semantics { contentDescription = nombreControl; stateDescription = porcentaje },
-                        colors = sliderColors,
-                        thumb = { Box(Modifier.size(18.dp).background(if (listo) colores.primary else colores.outline, CircleShape)) },
-                        track = {
-                            SliderDefaults.Track(it, Modifier.height(6.dp), colors = sliderColors, enabled = listo,
-                                thumbTrackGapSize = 0.dp, drawStopIndicator = null)
-                        },
-                        onValueChange = { borrador = it },
-                        onValueChangeFinished = {
-                            val valor = borrador
-                            borrador = null
-                            if (listo && valor != null) ordenar("POS:${valor.roundToInt()}")
-                        })
+            if (ui.conexion == Conexion.CONFIGURAR) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    EscenaPersiana(null, Modifier.fillMaxSize().clip(MaterialTheme.shapes.large))
                 }
-            }
-            PanelModo(lectura?.modo.takeIf { actualizada }, listo) { activar ->
-                if (activar) ordenar("ACT:AUTO") else posicion?.let { ordenar("POS:$it") }
+                Accion(R.string.panel_link_device_action, tocar = configurar)
+            } else {
+                EscenaPersiana(visible, Modifier.fillMaxWidth().weight(1f).clip(MaterialTheme.shapes.large))
+                ControlesRapidos(manual, posicion.takeIf { conectado && solicitada == null && ui.aperturaEnEspera == null }, compacto) { orden ->
+                    if (manual) ordenar(orden)
+                }
+                PanelModo(modo, listo, cambiarModo)
             }
         }
-        ui.mensaje?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colores.onSurfaceVariant) }
-        if (ui.conexion != Conexion.CONFIGURAR) {
-            val adc = lectura?.adc ?: ultima?.adc
-            val simulada = lectura?.simulada ?: ultima?.simulada ?: false
-            PanelTarjeta {
-                Text(stringResource(R.string.panel_light), style = MaterialTheme.typography.titleMedium)
-                Text(adc?.let { stringResource(if (simulada) R.string.panel_adc_simulated else R.string.panel_adc, it) }
-                    ?: stringResource(R.string.panel_no_reading), color = colores.onSurfaceVariant)
-                angulo?.let { Text(stringResource(R.string.panel_angle, it), style = MaterialTheme.typography.bodySmall) }
-                momento?.let {
-                    Text(stringResource(if (actualizada) R.string.panel_sample else R.string.panel_sample_stale, hora(it)),
-                        style = MaterialTheme.typography.bodySmall, color = colores.onSurfaceVariant)
-                }
-            }
+        DialApertura(visible, manual, modo, indicacion, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(dial),
+            editar = { borrador = it }) { valor ->
+            if (manual && valor != destino) ordenar("POS:$valor")
         }
-        if (ui.conexion != Conexion.CONFIGURAR) {
-            PanelTarjeta {
-                Text(stringResource(R.string.panel_light_history), style = MaterialTheme.typography.titleMedium)
-                if (nodo.isEmpty()) Text(stringResource(R.string.panel_light_history_empty),
-                    style = MaterialTheme.typography.bodyMedium, color = colores.onSurfaceVariant) else Grafico(nodo)
-            }
-        }
+    }
+    if (detalles) DetallesNodo(ui, muestras, { detalles = false }, configurar) {
+        detalles = false
+        verAlertas()
     }
 }
 
 @Composable
-private fun PanelTarjeta(color: Color = MaterialTheme.colorScheme.surface,
-                         contenido: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier = Modifier.fillMaxWidth(), color = color, shape = MaterialTheme.shapes.large) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp), content = contenido)
-    }
-}
-
-@Composable
-private fun NodoPanel(ui: LuminaUi, configurar: () -> Unit) {
-    val conexion = ui.conexion
-    val colores = MaterialTheme.colorScheme
-    val tinta = when (conexion) {
-        Conexion.EN_LINEA -> colores.secondary
-        Conexion.RECONECTANDO -> colores.error
-        Conexion.CONFIGURAR -> colores.onSurfaceVariant
-        else -> colores.tertiary
-    }
-    Surface(onClick = configurar, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-        color = colores.surfaceContainerHigh) {
-        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (conexion == Conexion.CONECTANDO) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            } else Canvas(Modifier.size(8.dp)) { drawCircle(tinta) }
-            Column(Modifier.weight(1f)) {
-                Text(ui.nombrePersiana.ifBlank { stringResource(R.string.panel_device) }, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold)
-                Text(ui.ubicacionPersiana.ifBlank { stringResource(R.string.panel_node) }, style = MaterialTheme.typography.bodySmall,
-                    color = colores.onSurfaceVariant)
-            }
-            if (conexion != Conexion.EN_LINEA) {
-                Text(stringResource(estadoConexion(conexion)), style = MaterialTheme.typography.labelMedium, color = tinta,
-                    textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 112.dp))
-            }
-            IconoPanel(PanelGlyph.Down)
-        }
-    }
-}
-
-@Composable
-private fun PanelVacio(configurar: () -> Unit) {
-    val colores = MaterialTheme.colorScheme
-    TarjetaLumina {
-        Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(width = 158.dp, height = 150.dp)) {
-                Persiana(null, Modifier.fillMaxSize().padding(end = 12.dp, bottom = 6.dp))
-                Box(Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 6.dp).size(48.dp)
-                    .background(colores.tertiaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                    IconoPanel(PanelGlyph.Add, colores.onTertiaryContainer, modifier = Modifier.size(27.dp))
+private fun DetallesNodo(ui: LuminaUi, muestras: List<LecturaGuardada>, cerrar: () -> Unit,
+                         configurar: () -> Unit, verAlertas: () -> Unit) {
+    val ultima = muestras.firstOrNull()
+    val actualizada = ui.conexion == Conexion.EN_LINEA && ui.lectura != null
+    val adc = ui.lectura?.adc ?: ultima?.adc
+    val simulada = ui.lectura?.simulada ?: ultima?.simulada ?: false
+    AlertDialog(onDismissRequest = cerrar,
+        title = { Text(ui.nombrePersiana.ifBlank { stringResource(R.string.panel_device) }) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Subtexto(stringResource(estadoConexion(ui.conexion)))
+                if (ui.conexion == Conexion.RECONECTANDO) Subtexto(stringResource(R.string.panel_disconnected_help))
+                if (!ui.claveLista) Subtexto(stringResource(R.string.panel_key_required))
+                Text(stringResource(R.string.panel_light), style = MaterialTheme.typography.titleSmall)
+                Subtexto(adc?.let { stringResource(if (simulada) R.string.panel_adc_simulated else R.string.panel_adc, it) }
+                    ?: stringResource(R.string.panel_no_reading))
+                (ui.lectura?.angulo ?: ultima?.angulo)?.let { Subtexto(stringResource(R.string.panel_angle, it)) }
+                (ui.recibida ?: ultima?.timestamp)?.let {
+                    Subtexto(stringResource(if (actualizada) R.string.panel_sample else R.string.panel_sample_stale, hora(it)))
                 }
+                Text(stringResource(R.string.panel_light_history), style = MaterialTheme.typography.titleSmall)
+                if (muestras.isEmpty()) Subtexto(stringResource(R.string.panel_light_history_empty)) else Grafico(muestras)
+                TextButton(onClick = { cerrar(); configurar() }) { Text(stringResource(R.string.panel_configure)) }
             }
-            Titulo(stringResource(R.string.panel_link_device_empty), Modifier.widthIn(max = 235.dp), centrado = true)
-            Subtexto(stringResource(R.string.panel_link_device_help), Modifier.widthIn(max = 290.dp), centrado = true)
-            Accion(R.string.panel_link_device_action, tocar = configurar)
-        }
-    }
-}
-
-@Composable
-private fun PanelAviso(@StringRes titulo: Int, @StringRes descripcion: Int?, fondo: Color, tinta: Color,
-                       acciones: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier = Modifier.fillMaxWidth(), color = fondo, contentColor = tinta, shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconoPanel(PanelGlyph.Warning, tint = tinta)
-                Text(stringResource(titulo), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            }
-            descripcion?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
-            acciones()
-        }
-    }
-}
-
-@Composable
-private fun AperturaPanel(posicion: Int?, actualizada: Boolean, vistaPrevia: Int?) {
-    val colores = MaterialTheme.colorScheme
-    PanelTarjeta {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Persiana(vistaPrevia ?: posicion, Modifier.weight(0.85f).height(112.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(stringResource(if (!actualizada && posicion != null) R.string.panel_previous_opening else R.string.panel_ordered_opening),
-                    color = colores.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                Text(posicion?.let { stringResource(R.string.panel_percent, it) } ?: stringResource(R.string.panel_unknown),
-                    style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-                if (vistaPrevia != null) {
-                    Text(stringResource(R.string.panel_position_preview, stringResource(R.string.panel_percent, vistaPrevia)),
-                        color = colores.primary, style = MaterialTheme.typography.bodySmall)
-                } else if (actualizada) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconoPanel(PanelGlyph.Check, tint = colores.secondary, modifier = Modifier.size(17.dp))
-                        Text(stringResource(R.string.panel_link_online), color = colores.secondary,
-                            style = MaterialTheme.typography.labelLarge)
-                    }
-                } else if (posicion == null) {
-                    Text(stringResource(R.string.panel_no_reading), color = colores.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-    }
+        },
+        confirmButton = { TextButton(onClick = verAlertas) { Text(stringResource(R.string.panel_view_alerts)) } },
+        dismissButton = { TextButton(onClick = cerrar) { Text(stringResource(R.string.action_close)) } },
+    )
 }
 
 internal enum class OrdenRapida(@get:StringRes val etiqueta: Int, val apertura: Int, val orden: String, val simbolo: PanelGlyph) {
@@ -255,21 +172,27 @@ internal enum class OrdenRapida(@get:StringRes val etiqueta: Int, val apertura: 
 }
 
 @Composable
-private fun ControlesRapidos(listo: Boolean, posicion: Int?, ordenar: (String) -> Unit) {
+private fun ControlesRapidos(listo: Boolean, posicion: Int?, compacto: Boolean, ordenar: (String) -> Unit) {
     val colores = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OrdenRapida.entries.forEach { accion ->
-            val activa = listo && posicion == accion.apertura
+            val activa = posicion == accion.apertura
+            val etiqueta = when (accion) {
+                OrdenRapida.ABRIR -> R.string.panel_state_open
+                OrdenRapida.MITAD -> R.string.panel_half
+                OrdenRapida.CERRAR -> R.string.panel_state_closed
+            }
             Surface(onClick = { ordenar(accion.orden) }, enabled = listo,
                 modifier = Modifier.weight(1f).fillMaxHeight().semantics { role = Role.Button; selected = activa },
                 shape = MaterialTheme.shapes.medium,
-                color = if (listo) colores.surfaceContainerHigh else colores.surface,
+                color = if (activa) colores.surfaceContainerHigh else colores.surface,
                 contentColor = if (listo) colores.onSurface else colores.onSurfaceVariant) {
-                Column(Modifier.heightIn(min = 72.dp).padding(horizontal = 4.dp, vertical = 8.dp),
+                Column(Modifier.heightIn(min = if (compacto) 48.dp else 56.dp).padding(horizontal = 4.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    IconoPanel(accion.simbolo, tint = if (listo) colores.onPrimaryContainer else colores.outline)
-                    Text(stringResource(accion.etiqueta), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
-                    Text(stringResource(R.string.panel_percent, accion.apertura), style = MaterialTheme.typography.labelSmall)
+                    IconoPanel(accion.simbolo, tint = if (listo) colores.primary else colores.outline,
+                        modifier = Modifier.size(20.dp))
+                    Text(stringResource(etiqueta), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -280,17 +203,12 @@ private fun ControlesRapidos(listo: Boolean, posicion: Int?, ordenar: (String) -
 private fun PanelModo(modo: String?, listo: Boolean, cambiar: (Boolean) -> Unit) {
     val colores = MaterialTheme.colorScheme
     val titulo = stringResource(R.string.panel_auto_mode)
-    PanelTarjeta(color = colores.surfaceContainer) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Surface(shape = MaterialTheme.shapes.medium, color = colores.surface) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             IconoPanel(PanelGlyph.Sun, tint = if (listo) colores.primary else colores.outline)
-            Column(Modifier.weight(1f)) {
-                Text(titulo, style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(when (modo) {
-                    "AUTO" -> R.string.panel_auto_light
-                    "MANUAL" -> R.string.panel_auto_manual
-                    else -> R.string.panel_auto_unknown
-                }), style = MaterialTheme.typography.bodySmall, color = colores.onSurfaceVariant)
-            }
+            Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
             Switch(checked = modo == "AUTO", enabled = listo && modo != null, onCheckedChange = cambiar,
                 colors = SwitchDefaults.colors(checkedThumbColor = colores.onSurface, checkedTrackColor = colores.primary),
                 modifier = Modifier.semantics { contentDescription = titulo })

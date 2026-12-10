@@ -21,7 +21,7 @@ class HistorialActividadTest {
         )
         compose.setContent {
             LuminaTheme {
-                LuminaContenido(ui, emptyList(), eventos, acceder = { _, _, _, _ -> }, salir = {},
+                LuminaContenido(ui, emptyList(), eventos, acceder = { _, _, _ -> }, salir = {},
                     configurarNodo = { _, _ -> }, ordenar = {}, pedirRed = {}, limpiarAlertas = {}, calibrar = { _, _ -> })
             }
         }

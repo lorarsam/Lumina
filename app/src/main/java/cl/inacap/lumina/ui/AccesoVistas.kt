@@ -1,10 +1,9 @@
 package cl.inacap.lumina.ui
 
 import android.util.Patterns
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -12,25 +11,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cl.inacap.lumina.LuminaUi
 import cl.inacap.lumina.R
 import cl.inacap.lumina.data.AccesoLocal
 
+// Las credenciales respetan las mayúsculas elegidas por la persona, sin correcciones del teclado.
+private val tecladoCorreo = KeyboardOptions(
+    keyboardType = KeyboardType.Email, capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)
+private val tecladoClave = tecladoCorreo.copy(keyboardType = KeyboardType.Password)
+
 @Composable
 internal fun Portada(entrar: () -> Unit, registrar: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
-        Image(painterResource(R.drawable.lumina_atardecer), contentDescription = null,
-            modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        VentanaLumina(0f, Modifier.matchParentSize(), portada = true)
         val fondo = MaterialTheme.colorScheme.background
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
             0f to fondo.copy(alpha = .25f), .34f to Color.Transparent,
-            .54f to fondo.copy(alpha = .42f), .77f to fondo.copy(alpha = .63f), 1f to fondo)))
+            .48f to fondo.copy(alpha = .66f), .77f to fondo.copy(alpha = .69f), 1f to fondo)))
         ColumnaPantalla(Modifier.fillMaxSize().safeDrawingPadding()) {
             Spacer(Modifier.weight(1.2f))
             Marca(88.dp, Modifier.align(Alignment.CenterHorizontally))
@@ -44,12 +45,11 @@ internal fun Portada(entrar: () -> Unit, registrar: () -> Unit) {
 
 @Composable
 internal fun FormularioAcceso(ui: LuminaUi, registro: Boolean, volver: () -> Unit, alternar: () -> Unit,
-                             recuperar: () -> Unit, enviar: (String, String, Boolean, String?) -> Unit) {
+                              recuperar: () -> Unit, enviar: (String, String, String?) -> Unit) {
     var usuario by rememberSaveable { mutableStateOf("") }
     var nombre by rememberSaveable { mutableStateOf("") }
     var clave by remember { mutableStateOf("") }
     var confirmar by remember { mutableStateOf("") }
-    var recordar by rememberSaveable { mutableStateOf(false) }
     var intento by rememberSaveable { mutableStateOf(false) }
     val correoValido = Patterns.EMAIL_ADDRESS.matcher(usuario.trim()).matches() && usuario.trim().length <= AccesoLocal.LIMITE_USUARIO
     val claveValida = clave.length in AccesoLocal.RANGO_CLAVE
@@ -67,23 +67,21 @@ internal fun FormularioAcceso(ui: LuminaUi, registro: Boolean, volver: () -> Uni
         }
         if (registro) CampoLumina(nombre, { nombre = it.take(AccesoLocal.LIMITE_USUARIO) }, R.string.auth_name, PanelGlyph.Account)
         CampoLumina(usuario, { usuario = it.take(AccesoLocal.LIMITE_USUARIO) },
-            if (registro) R.string.auth_email else R.string.auth_identifier, PanelGlyph.Mail, KeyboardType.Email,
+            if (registro) R.string.auth_email else R.string.auth_identifier, PanelGlyph.Mail,
             error = registro && intento && !correoValido,
-            ayuda = if (registro && intento && !correoValido) stringResource(R.string.auth_invalid_email) else null)
-        CampoLumina(clave, { clave = it }, R.string.auth_password, PanelGlyph.Lock, KeyboardType.Password,
+            ayuda = if (registro && intento && !correoValido) stringResource(R.string.auth_invalid_email) else null,
+            opcionesTeclado = tecladoCorreo)
+        CampoLumina(clave, { clave = it }, R.string.auth_password, PanelGlyph.Lock,
             secreto = true, error = registro && intento && !claveValida,
-            ayuda = if (registro) stringResource(R.string.auth_password_hint, AccesoLocal.RANGO_CLAVE.first, AccesoLocal.RANGO_CLAVE.last) else null)
+            ayuda = if (registro) stringResource(R.string.auth_password_hint, AccesoLocal.RANGO_CLAVE.first, AccesoLocal.RANGO_CLAVE.last) else null,
+            opcionesTeclado = tecladoClave)
         if (registro) {
             CampoLumina(confirmar, { confirmar = it }, R.string.auth_confirm_password, PanelGlyph.Lock,
-                KeyboardType.Password, secreto = true, error = intento && confirmar != clave,
-                ayuda = if (intento && confirmar != clave) stringResource(R.string.auth_password_mismatch) else null)
+                secreto = true, error = intento && confirmar != clave,
+                ayuda = if (intento && confirmar != clave) stringResource(R.string.auth_password_mismatch) else null,
+                opcionesTeclado = tecladoClave)
             Subtexto(stringResource(R.string.auth_local_notice))
         } else {
-            Row(Modifier.fillMaxWidth().toggleable(recordar, role = Role.Checkbox, onValueChange = { recordar = it })
-                .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(recordar, onCheckedChange = null, modifier = Modifier.padding(horizontal = 8.dp))
-                Text(stringResource(R.string.auth_remember))
-            }
             TextButton(onClick = recuperar, modifier = Modifier.align(Alignment.End)) {
                 Text(stringResource(R.string.auth_forgot))
             }
@@ -94,7 +92,7 @@ internal fun FormularioAcceso(ui: LuminaUi, registro: Boolean, volver: () -> Uni
             habilitada = !ui.ocupado && usuario.isNotBlank() && clave.isNotEmpty() && (!registro || nombre.isNotBlank())) {
             intento = true
             if (!registro || (correoValido && claveValida && clave == confirmar)) {
-                enviar(usuario.trim(), clave, recordar, nombre.trim().takeIf { registro })
+                enviar(usuario.trim(), clave, nombre.trim().takeIf { registro })
             }
         }
         TextButton(onClick = alternar, modifier = Modifier.align(Alignment.CenterHorizontally)) {
@@ -107,7 +105,7 @@ internal fun FormularioAcceso(ui: LuminaUi, registro: Boolean, volver: () -> Uni
 internal fun RecuperarAcceso(volver: () -> Unit) {
     ColumnaPantalla(Modifier.fillMaxSize().safeDrawingPadding()) {
         Cabecera(volver = volver)
-        IconoPanel(PanelGlyph.Sunrise, MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.CenterHorizontally).size(58.dp))
+        LogoLumina(Modifier.align(Alignment.CenterHorizontally).size(58.dp), monocromo = true)
         Titulo(stringResource(R.string.auth_recovery))
         Subtexto(stringResource(R.string.auth_recovery_help))
         Accion(R.string.auth_back_to_login, tocar = volver)
